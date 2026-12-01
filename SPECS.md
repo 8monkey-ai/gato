@@ -163,7 +163,7 @@ Before content reaches the agent, filtering retains common material and the sele
 
 ## 6. Reply generation and delivery
 
-A turn uses current instructions, selected history and summary, relevant skills, permitted tools, today's date, and private contact context. Internal contact identifiers must not appear in customer replies.
+A turn uses current instructions, selected history and summary, relevant skills, permitted tools, today's date, and private contact context. The private contact context includes the contact's id on its connection, so that tools can name the current contact. Internal contact identifiers must not appear in customer replies.
 
 Deployment selects the base model, optional summary model, optional preparation models for images/documents/audio, maximum response time, and maximum work per turn, such as the number of model/tool rounds. Summary generation, preparation calls, and retries count toward the overall limits. Reaching a limit stops the turn and records the outcome. A deliberately skipped response is not a failure.
 
