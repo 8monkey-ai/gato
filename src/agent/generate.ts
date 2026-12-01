@@ -66,7 +66,7 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
         config.models.agent,
         turn.trigger === "nudge" ? "nudge" : "message",
       ),
-      instructions: systemPrompt(config, prompts, connection, instructions),
+      instructions: systemPrompt(config, prompts, turn, instructions),
       messages,
       tools: tools.tools,
       // The budget stops the turn at the limit and reports it; a lower stop would hide that.
@@ -119,11 +119,12 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
 function systemPrompt(
   config: Config,
   prompts: Prompts,
-  connection: Connection,
+  turn: Turn,
   instructions: Instructions,
 ) {
   return fillTemplate(prompts.conversation, {
-    channel: connection.label,
+    channel: turn.connection.label,
+    contact: turn.conversation.contact,
     today: new Intl.DateTimeFormat("en-GB", {
       timeZone: config.timezone,
       dateStyle: "full",

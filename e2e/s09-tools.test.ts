@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { readChat, startApp, waitUntil } from "./support/app.ts";
-import { respondioTools, startFakeMcp } from "./support/fake-mcp.ts";
+import { startFakeMcp } from "./support/fake-mcp.ts";
 import { contentText, type LlmRequest } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
 import { createWorld, type World } from "./support/world.ts";
@@ -52,15 +52,21 @@ function crm() {
   };
 }
 
-function respondioMcp(extra: Record<string, string> = {}) {
-  const fake = startFakeMcp(respondioTools());
+function respondioMcp() {
+  const fake = startFakeMcp({
+    get_contact: {
+      description: "Get a contact.",
+      input: { identifier: z.string() },
+    },
+  });
   stops.push(fake.stop);
   return {
     fake,
     env: {
-      RESPONDIO_MAIN_MCP_URL: fake.url,
-      RESPONDIO_MAIN_MCP_BEARER_TOKEN: fake.bearerToken,
-      ...extra,
+      MCP_SERVERS: "respondio",
+      MCP_RESPONDIO_URL: fake.url,
+      MCP_RESPONDIO_BEARER_TOKEN: fake.bearerToken,
+      MCP_RESPONDIO_TOOLS: "get_contact",
     },
   };
 }
@@ -97,69 +103,49 @@ test("§9 a permitted tool that the server does not offer prevents startup", asy
   expect(app.startError).toContain("refund_order");
 });
 
-test("§9 contact tools act only on the current contact and reject disallowed changes", async () => {
+test("§9 an MCP tool gets the schema and arguments of the agent without change", async () => {
   world = await createWorld();
   const { fake, env } = respondioMcp();
   world.llm.respond(
-    callOnce([
-      { name: "get_contact", args: {} },
-      { name: "update_contact", args: { email: "x@y.z" } },
-      { name: "add_contact_tags", args: { tags: ["vip"] } },
-      { name: "update_contact", args: { firstName: "Ana" } },
-    ]),
+    callOnce([{ name: "get_contact", args: { identifier: "id:5" } }]),
   );
   const app = await world.start(env, "respondio");
   await notify(
     app.url,
     "main",
-    messageEvent({ contact: 5, traffic: "incoming", text: "I am Ana" }),
+    messageEvent({ contact: 5, traffic: "incoming", text: "Hi" }),
     world.respondio.signingKey,
   );
   await waitUntil(() => world.respondio.sent.length);
 
   const first = world.llm.mainRequests()[0]!;
-  expect(toolNames(first)).toEqual(
-    [
-      "read_skill",
-      "add_contact_tags",
-      "create_comment",
-      "get_contact",
-      "update_contact",
-    ]
-      .concat("handoff_to_colleague")
-      .sort(),
-  );
-  expect(JSON.stringify(first.tools)).not.toContain("identifier");
+  expect(toolNames(first)).toEqual([
+    "get_contact",
+    "handoff_to_colleague",
+    "read_skill",
+  ]);
+  const getContact = first.tools!.find(
+    (t) => t.function.name === "get_contact",
+  )!;
+  expect(getContact.function.parameters).toMatchObject({
+    properties: { identifier: { type: "string" } },
+    required: ["identifier"],
+  });
   expect(fake.calls).toEqual([
     { name: "get_contact", args: { identifier: "id:5" } },
-    {
-      name: "update_contact",
-      args: { identifier: "id:5", firstName: "Ana" },
-    },
   ]);
 });
 
-test("§9 respond.io contact tools are not offered to Telegram conversations", async () => {
+test("§9 a Telegram conversation is offered the tools of a configured MCP server", async () => {
   world = await createWorld();
   const { env } = respondioMcp();
   await world.start(env, "both");
   world.telegram.push(42, { text: "Hi" });
   await waitUntil(() => world.telegram.sent.length);
-  expect(toolNames(world.llm.mainRequests()[0]!)).toEqual(["read_skill"]);
-});
-
-test("§9 tools that reach beyond the current contact cannot be permitted", async () => {
-  world = await createWorld();
-  const { env } = respondioMcp({
-    RESPONDIO_MAIN_MCP_TOOLS: "get_contact,list_contacts",
-  });
-  const app = await startApp({
-    ...world.baseEnv,
-    ...world.respondioEnv,
-    ...env,
-  });
-  expect(app.started).toBe(false);
-  expect(app.startError).toContain("list_contacts");
+  expect(toolNames(world.llm.mainRequests()[0]!)).toEqual([
+    "get_contact",
+    "read_skill",
+  ]);
 });
 
 test("§9 two tools with the same name fail the turn visibly instead of choosing one", async () => {
@@ -169,13 +155,16 @@ test("§9 two tools with the same name fail the turn visibly instead of choosing
   });
   stops.push(shop.stop);
   const { env } = respondioMcp();
-  const business = {
-    MCP_SERVERS: "shop",
-    MCP_SHOP_URL: shop.url,
-    MCP_SHOP_BEARER_TOKEN: "mcp-secret",
-    MCP_SHOP_TOOLS: "get_contact",
-  };
-  const app = await world.start({ ...env, ...business }, "respondio");
+  const app = await world.start(
+    {
+      ...env,
+      MCP_SERVERS: "respondio,shop",
+      MCP_SHOP_URL: shop.url,
+      MCP_SHOP_BEARER_TOKEN: shop.bearerToken,
+      MCP_SHOP_TOOLS: "get_contact",
+    },
+    "respondio",
+  );
   await notify(
     app.url,
     "main",

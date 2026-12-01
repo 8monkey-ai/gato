@@ -7,7 +7,6 @@ import {
 
 import { envList } from "../../env.ts";
 import { log } from "../../log.ts";
-import { connectMcp } from "../../tools/mcp.ts";
 import {
   type ChannelFactory,
   type Connection,
@@ -16,12 +15,11 @@ import {
   type Receiver,
   SendError,
 } from "../channel.ts";
-import { contactScope } from "./mcp-scope.ts";
 import { type Settings, settingsOf } from "./settings.ts";
 import { parseNotification } from "./webhook.ts";
 
-export const respondio: ChannelFactory = async (env) =>
-  Promise.all(
+export const respondio: ChannelFactory = (env) =>
+  Promise.resolve(
     envList(env.RESPONDIO_WORKSPACES).map((name) =>
       connect(settingsOf(env, name)),
     ),
@@ -29,15 +27,13 @@ export const respondio: ChannelFactory = async (env) =>
 
 const contactId = (id: string) => `id:${Number(id)}` as const;
 
-async function connect(settings: Settings): Promise<Connection> {
+function connect(settings: Settings) {
   const client = new RespondIO({
     apiToken: settings.apiToken,
     baseUrl: settings.apiUrl,
     maxRetries: 1,
     timeout: 15_000,
   });
-  const mcp = settings.mcp;
-  if (mcp) await (await connectMcp(mcp.server)).close();
   let receive: Receiver | undefined;
   const connection: Connection = {
     id: `respondio-${settings.name}`,
@@ -63,10 +59,6 @@ async function connect(settings: Settings): Promise<Connection> {
     },
     download,
     ...contactActions(client, settings),
-    ...(mcp && {
-      contactTools: (id: string) =>
-        connectMcp(mcp.server, contactScope(id, mcp)),
-    }),
   };
   return connection;
 }
