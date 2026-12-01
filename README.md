@@ -70,7 +70,7 @@ All configuration is in environment variables. Invalid values stop the startup w
 | `NUDGES_MILESTONES_MINUTES`        | `5,35,755,765`                 | Nudge times after the latest real customer message.                                                                           |
 | `NUDGES_PERMITTED_HOURS`           | (all hours)                    | For example `09:00-18:00` in `AGENT_TIMEZONE`. Ranges past midnight are permitted.                                            |
 | `SHUTDOWN_TIMEOUT_SECONDS`         | `30`                           | Time that running turns get to finish after `SIGTERM`.                                                                        |
-| `MCP_SERVERS`                      | (none)                         | Names of business MCP servers, for example `crm,stock`.                                                                       |
+| `MCP_SERVERS`                      | (none)                         | Names of MCP servers, for example `crm,stock`.                                                                                |
 | `MCP_<NAME>_URL`                   | (required for each server)     | Streamable HTTP address of the server.                                                                                        |
 | `MCP_<NAME>_BEARER_TOKEN`          | (none)                         | Static bearer token for the server.                                                                                           |
 | `MCP_<NAME>_TOOLS`                 | (none)                         | Permitted tools. The agent sees them by their own names.                                                                      |
@@ -84,26 +84,19 @@ All configuration is in environment variables. Invalid values stop the startup w
 
 ### respond.io
 
-| Variable                                | Default                                                      | Meaning                                             |
-| --------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------- |
-| `RESPONDIO_WORKSPACES`                  | (none: respond.io is off)                                    | Names of workspace connections, for example `main`. |
-| `RESPONDIO_API_URL`                     | `https://api.respond.io/v2`                                  | Developer API address.                              |
-| `RESPONDIO_<NAME>_API_TOKEN`            | (required)                                                   | Developer API token.                                |
-| `RESPONDIO_<NAME>_WEBHOOK_SIGNING_KEYS` | (required)                                                   | Comma-separated signing keys of the webhooks.       |
-| `RESPONDIO_<NAME>_AGENT_USER_ID`        | (none)                                                       | The respond.io user of the agent.                   |
-| `RESPONDIO_<NAME>_REPLY_CHANNEL_ID`     | (none: the platform selects the route)                       | A fixed messaging channel for replies.              |
-| `RESPONDIO_<NAME>_HANDOFF_LABEL`        | `handoff`                                                    | Label for each handoff.                             |
-| `RESPONDIO_<NAME>_OUT_OF_SCOPE_LABEL`   | `out_of_scope`                                               | Label for a handoff by the agent.                   |
-| `RESPONDIO_<NAME>_ERROR_LABEL`          | `error`                                                      | Label for a handoff after an error.                 |
-| `RESPONDIO_<NAME>_MCP_URL`              | (none: the MCP connection is off)                            | Address of the self-hosted respond.io MCP server.   |
-| `RESPONDIO_<NAME>_MCP_BEARER_TOKEN`     | (required with the URL)                                      | Static bearer token for the MCP server.             |
-| `RESPONDIO_<NAME>_MCP_TOOLS`            | `get_contact,create_comment,add_contact_tags,update_contact` | Permitted tools.                                    |
-| `RESPONDIO_<NAME>_MCP_EDITABLE_FIELDS`  | `firstName,lastName,language`                                | Contact fields that the agent can change.           |
-| `RESPONDIO_<NAME>_MCP_LABELS`           | the handoff and out-of-scope labels                          | Labels that the agent can add.                      |
+| Variable                                | Default                                | Meaning                                             |
+| --------------------------------------- | -------------------------------------- | --------------------------------------------------- |
+| `RESPONDIO_WORKSPACES`                  | (none: respond.io is off)              | Names of workspace connections, for example `main`. |
+| `RESPONDIO_API_URL`                     | `https://api.respond.io/v2`            | Developer API address.                              |
+| `RESPONDIO_<NAME>_API_TOKEN`            | (required)                             | Developer API token.                                |
+| `RESPONDIO_<NAME>_WEBHOOK_SIGNING_KEYS` | (required)                             | Comma-separated signing keys of the webhooks.       |
+| `RESPONDIO_<NAME>_AGENT_USER_ID`        | (none)                                 | The respond.io user of the agent.                   |
+| `RESPONDIO_<NAME>_REPLY_CHANNEL_ID`     | (none: the platform selects the route) | A fixed messaging channel for replies.              |
+| `RESPONDIO_<NAME>_HANDOFF_LABEL`        | `handoff`                              | Label for each handoff.                             |
+| `RESPONDIO_<NAME>_OUT_OF_SCOPE_LABEL`   | `out_of_scope`                         | Label for a handoff by the agent.                   |
+| `RESPONDIO_<NAME>_ERROR_LABEL`          | `error`                                | Label for a handoff after an error.                 |
 
 In respond.io, add two webhooks, "New Incoming Message" and "New Outgoing Message", to `https://<host>/respondio/<name>/webhook`. Put both signing keys in `RESPONDIO_<NAME>_WEBHOOK_SIGNING_KEYS`.
-
-The harness always sets the identifier of respond.io MCP tools to the current contact and hides it from the agent. It refuses `list_contacts`, `merge_contacts`, `create_contact`, and `send_message`, because they reach other contacts or bypass delivery.
 
 ## Data folder
 
@@ -158,6 +151,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 - Markdown links to media files are sent as attachments without the link text. Formatting stays as plain text.
 - At startup the model gateway must answer its model list. A configured model that is not in the list gives the warning `models.not_listed`, but the harness starts: gateways can resolve their own model names, for example agent aliases, only when they are called. A model that does not exist makes each turn fail visibly.
 - Tools keep the names that their MCP servers give them. If two tools have the same name, the turn fails with an error that names the tool, so that the agent never uses the wrong one.
+- The harness does not limit the arguments of MCP tools, and it offers every permitted tool on every connection. A tool can reach every record that its server token can reach, for example every contact. Permit only the tools whose reach the deployment accepts.
 - Model gateways refuse a request that ends with an assistant message. When the visible history ends with messages from the agent or the team, for example because a customer message arrived late, the turn adds the private user-side note from the `continue.txt` prompt after them. The history keeps its order, and the note is not recorded as a customer message.
 - A deliberate skip is a reply with no text. The turn outcome is `skipped` with an explanation.
 - After a restart, the harness does not resume unfinished turns. When it next reads a chat, it changes any `sending` entries to `uncertain`.

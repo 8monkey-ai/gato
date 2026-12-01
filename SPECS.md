@@ -14,7 +14,7 @@ This specification is the source of truth for required product behavior and arch
 
 A conversation belongs to a configured channel connection and account. Contacts with matching identifiers on different connections remain isolated. Within a respond.io connection, a contact has one continuing conversation even when messages arrive through different physical messaging channels.
 
-Telegram connects through a configured bot, with each chat keeping its own history and reply destination. Both channels use the same history, attachment preparation, skills, generation, interruption, and nudge rules. Enabling Telegram does not require respond.io or its MCP connection.
+Telegram connects through a configured bot, with each chat keeping its own history and reply destination. Both channels use the same history, attachment preparation, skills, generation, interruption, and nudge rules. Enabling Telegram does not require respond.io.
 
 The conversation record includes incoming customer messages and everything sent by human operators, workflows, and the agent. In particular, messages sent directly by an operator in respond.io—including captions, images, documents, audio, video, and other attachments—are available to future agent turns. Recording continues whoever owns the conversation, preserving sender attribution and attachment references.
 
@@ -240,23 +240,7 @@ Without customer activity, no nudges occur. Individual failures remain isolated 
 
 The built-in tools are **read skills and references**, restricted to approved repository material, and **hand off to a colleague**, with the behavior above, on channels that support handoff. They remain available independently of external MCP connections.
 
-Operators can connect MCP servers, configure authentication, and choose permitted tools. Naming conflicts must not make tool selection ambiguous. A valid negative business result differs from an unavailable or failed tool. Failed access must never produce invented results or a claim that an action succeeded.
-
-### Base respond.io MCP connection
-
-The respond.io MCP connection belongs to base harness configuration, alongside the respond.io channel adapter. It connects over HTTP to a self-hosted respond.io MCP server at a configured address. The harness authenticates to that server with a static bearer token from deployment configuration; no interactive sign-in is required. Running and updating the server is outside the harness. Configuration controls its enabled state, server address, bearer token, permitted tools, editable fields, and labels independently of any business-specific servers. Its contact-specific tools are available only to conversations on the corresponding respond.io connection, not Telegram conversations. The defaults below apply when the connection is enabled.
-
-| Agent action                   | Default permission                                                                      |
-| ------------------------------ | --------------------------------------------------------------------------------------- |
-| Read contact information       | Current contact's details and labels                                                    |
-| Add internal notes             | Current conversation                                                                    |
-| Add labels                     | Handoff and out-of-scope; additional labels require configuration                       |
-| Edit contact fields            | Name and preferred language, only when explicitly supplied or confirmed by the customer |
-| Other fields or provider tools | Disabled until explicitly enabled, including phone/email and custom-field edits         |
-
-Profile changes require explicit customer input or confirmation, never inference. Permissions can expand the allowed actions but never their scope beyond the current account/contact or the connected account's own authority. Disallowed actions are rejected without being applied. Harness-managed handoff and error paths follow their own policies, including system-applied error labels.
-
-These are provider-supplied tools; the harness owns the connection and permissions. Incoming messages and customer reply delivery remain direct channel responsibilities.
+Operators can connect MCP servers, configure authentication, and choose permitted tools. The harness treats every MCP server the same and has no knowledge of a particular server. Every permitted tool is available on every connection. The harness does not limit the arguments of a tool to the current contact, so the operator permits only the tools whose reach the deployment accepts. Naming conflicts must not make tool selection ambiguous. A valid negative business result differs from an unavailable or failed tool. Failed access must never produce invented results or a claim that an action succeeded.
 
 ## 10. Configuration and operations
 
@@ -275,6 +259,6 @@ Shutdown stops new work, allows safe completion within a configured bound, and p
 3. **Lasting history:** restart and external restoration preserve the complete chat.txt, summary.txt when generated, attachments, preparation results, and unfinished work. Delayed messages retain original chronology. Migration remains external; prepared history is not treated as new work and no automatic launch-time channel-history import occurs.
 4. **Useful memory:** summary reuse, first generation, refresh, empty output, and failure follow the three-day/recent-month rules. Successful summaries persist in summary.txt. An omitted summary model uses the base model; a configured summary model is used only for summarization. The summary prompt comes from the prompts in use. Prompt or summary-model changes apply to the next generation without forcing a refresh or deleting history. Country filtering and instruction revision remain consistent throughout a turn.
 5. **Attachment paths:** for each of images, documents, and audio, an omitted preparation model sends the file to the main call. Configuring a model makes a separate preparation call and replaces that file with its actual text response inside the original attributed message. Categories can use different choices; originals stay stored, results are reused, and all calls count toward turn limits.
-6. **Controlled actions:** base respond.io permissions apply without business-specific tools. Knowledge-driven handoff uses the tool; unrecoverable execution errors use the harness path. Denied actions, private diagnostics, uncertain sends, and other exceptions follow their specified outcomes.
+6. **Controlled actions:** the agent gets only the built-in tools and the permitted MCP tools. Knowledge-driven handoff uses the tool; unrecoverable execution errors use the harness path. Denied actions, private diagnostics, uncertain sends, and other exceptions follow their specified outcomes.
 7. **Configurable service:** model/work limits, delivery options, timezone, and nudge settings change through deployment configuration. Defaults produce no nudge at minute 34 after agent activity at minute 6, but allow one at minute 35. Configuration changes never duplicate committed actions.
-8. **Channel independence:** respond.io and Telegram each work alone or simultaneously through configuration. Histories, routing, ownership, and provider-specific tools remain isolated by connection. Telegram handles messages, attachments, interruptions, summaries, and nudges without requiring operator-message events or respond.io services. Missing notes and handoff use the defined fallbacks; unsupported delivery features degrade without losing content or duplicating sends. Disabled connections require no credentials or service availability. Further adapters can be added without changing shared conversation, history, skill, or agent policies.
+8. **Channel independence:** respond.io and Telegram each work alone or simultaneously through configuration. Histories, routing, and ownership remain isolated by connection. Telegram handles messages, attachments, interruptions, summaries, and nudges without requiring operator-message events or respond.io services. Missing notes and handoff use the defined fallbacks; unsupported delivery features degrade without losing content or duplicating sends. Disabled connections require no credentials or service availability. Further adapters can be added without changing shared conversation, history, skill, or agent policies.

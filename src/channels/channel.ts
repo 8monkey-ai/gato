@@ -1,7 +1,6 @@
 import type { MediaKind } from "../delivery/parts.ts";
 import type { Env } from "../env.ts";
 import type { AttachmentKind, Role } from "../record/chat-file.ts";
-import type { OpenTools } from "../tools/mcp.ts";
 
 export type IncomingMessage = {
   contact: string;
@@ -57,7 +56,6 @@ export interface Connection {
   typing?(contact: string): Promise<void>;
   note?(contact: string, text: string): Promise<void>;
   handoff?(contact: string, reason: string, cause: HandoffCause): Promise<void>;
-  contactTools?(contact: string): Promise<OpenTools>;
 }
 
 export type ChannelFactory = (env: Env) => Promise<Connection[]>;

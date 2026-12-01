@@ -61,34 +61,3 @@ export function startFakeMcp(
     stop: () => http.stop(true),
   };
 }
-
-export const respondioTools = (): Record<string, ToolSpec> => ({
-  get_contact: {
-    description: "Get a contact.",
-    input: { identifier: z.string() },
-    result: (args) => ({
-      text: JSON.stringify({
-        id: args.identifier,
-        firstName: "Ana",
-        tags: ["vip"],
-      }),
-    }),
-  },
-  update_contact: {
-    description: "Update a contact.",
-    input: {
-      identifier: z.string(),
-      firstName: z.string().optional(),
-      email: z.string().optional(),
-      language: z.string().optional(),
-    },
-  },
-  add_contact_tags: {
-    description: "Add tags.",
-    input: { identifier: z.string(), tags: z.array(z.string()) },
-  },
-  create_comment: {
-    description: "Add a comment.",
-    input: { identifier: z.string(), text: z.string() },
-  },
-});

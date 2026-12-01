@@ -13,16 +13,6 @@ export type McpServer = {
   tools: string[];
 };
 
-export type ToolScope = (tool: { name: string; inputSchema: JSONSchema7 }) => {
-  inputSchema: JSONSchema7;
-  prepare(input: Record<string, unknown>): Record<string, unknown>;
-};
-
-const unscoped: ToolScope = ({ inputSchema }) => ({
-  inputSchema,
-  prepare: (input) => input,
-});
-
 export function mcpServersFromEnv(env: Env): McpServer[] {
   const names = envList(env.MCP_SERVERS);
   if (new Set(names).size !== names.length)
@@ -32,21 +22,15 @@ export function mcpServersFromEnv(env: Env): McpServer[] {
     const url = env[`${prefix}_URL`];
     if (!url || !URL.canParse(url))
       throw new Error(`${prefix}_URL must be a URL`);
-    if (!/^[a-z0-9]+$/.test(name) || name === "respondio") {
-      throw new Error(
-        `MCP server name "${name}" must be letters and digits, and not "respondio"`,
-      );
-    }
+    if (!/^[a-z0-9]+$/.test(name))
+      throw new Error(`MCP server name "${name}" must be letters and digits`);
     const bearerToken = env[`${prefix}_BEARER_TOKEN`];
     protectSecret(bearerToken);
     return { name, url, bearerToken, tools: envList(env[`${prefix}_TOOLS`]) };
   });
 }
 
-export async function connectMcp(
-  server: McpServer,
-  scope = unscoped,
-): Promise<OpenTools> {
+export async function connectMcp(server: McpServer): Promise<OpenTools> {
   const client = await createMCPClient({
     transport: {
       type: "http",
@@ -73,7 +57,7 @@ export async function connectMcp(
     for (const offer of offered.filter((tool) =>
       server.tools.includes(tool.name),
     )) {
-      tools[offer.name] = toTool(client, offer, scope);
+      tools[offer.name] = toTool(client, offer);
     }
     return { tools, close: () => client.close() };
   } catch (error) {
@@ -85,14 +69,10 @@ export async function connectMcp(
 type Client = Awaited<ReturnType<typeof createMCPClient>>;
 type Offer = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 
-function toTool(client: Client, offer: Offer, scope: ToolScope) {
-  const scoped = scope({
-    name: offer.name,
-    inputSchema: offer.inputSchema as JSONSchema7,
-  });
+function toTool(client: Client, offer: Offer) {
   return dynamicTool({
     description: offer.description,
-    inputSchema: jsonSchema(scoped.inputSchema),
+    inputSchema: jsonSchema(offer.inputSchema as JSONSchema7),
     execute: async (input, { abortSignal }) => {
       const {
         isError = false,
@@ -100,7 +80,7 @@ function toTool(client: Client, offer: Offer, scope: ToolScope) {
         structuredContent,
       } = await client.callTool({
         name: offer.name,
-        arguments: scoped.prepare((input ?? {}) as Record<string, unknown>),
+        arguments: (input ?? {}) as Record<string, unknown>,
         options: { signal: abortSignal },
       });
       return !isError && structuredContent !== undefined
