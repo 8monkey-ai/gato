@@ -212,3 +212,68 @@ test("§3 an operator attachment stays in history, attributed to the human colle
     ["user", "Done"],
   ]);
 });
+
+async function sendVoiceNoteWithCodec(env: Record<string, string> = {}) {
+  world = await createWorld();
+  world.respondio.files.set("voice.ogg", new Uint8Array([79, 103, 103, 83]));
+  world.llm.respond((r) =>
+    isPreparationCall(r) ? { text: "Is it in stock?" } : { text: "Yes." },
+  );
+  const app = await world.start(env, "respondio");
+  const attachment = {
+    type: "audio",
+    url: world.respondio.fileUrl("voice.ogg"),
+    mime: "audio/ogg; codecs=opus",
+  };
+  await notify(
+    app.url,
+    "main",
+    messageEvent({ contact: 5, traffic: "incoming", attachment }),
+    world.respondio.signingKey,
+  );
+  await waitUntil(async () =>
+    (await readChat(world.dataDir, "respondio-main", "5")).find(
+      (e) => e.tag === "turn",
+    ),
+  );
+  return readChat(world.dataDir, "respondio-main", "5");
+}
+
+const audioParts = (r: LlmRequest) =>
+  r.messages.flatMap((m) =>
+    Array.isArray(m.content)
+      ? (m.content as { type: string; input_audio?: { format: string } }[])
+          .filter((part) => part.type === "input_audio")
+          .map((part) => part.input_audio?.format)
+      : [],
+  );
+
+test("§3 without a preparation model a voice note with codec parameters goes to the main call as ogg audio", async () => {
+  const record = await sendVoiceNoteWithCodec();
+
+  expect(record.find((e) => e.tag === "turn")?.meta.outcome).toBe("completed");
+  expect(world.llm.mainRequests().map(audioParts)).toEqual([["ogg"]]);
+  expect(
+    record.find((e) => e.tag === "customer")?.meta.attachments,
+  ).toMatchObject([{ kind: "audio", mime: "audio/ogg; codecs=opus" }]);
+});
+
+test("§3 an audio preparation model gets a voice note with codec parameters as ogg audio", async () => {
+  const record = await sendVoiceNoteWithCodec({
+    AUDIO_PREPARATION_MODEL: "test/audio",
+  });
+
+  expect(record.find((e) => e.tag === "turn")?.meta.outcome).toBe("completed");
+  expect(world.llm.requests.filter(isPreparationCall).map(audioParts)).toEqual([
+    ["ogg"],
+  ]);
+  expect(
+    record.find((e) => e.tag === "customer")?.meta.attachments,
+  ).toMatchObject([
+    {
+      kind: "audio",
+      mime: "audio/ogg; codecs=opus",
+      prepared: { text: "Is it in stock?" },
+    },
+  ]);
+});

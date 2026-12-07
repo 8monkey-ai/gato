@@ -6,8 +6,8 @@ import { isVisible } from "../conversation/history.ts";
 import type { Attachment, Entry, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
 import {
-  defaultMediaTypes,
   isPreparedKind,
+  modelMediaType,
   type Preparer,
 } from "./preparation.ts";
 
@@ -100,7 +100,7 @@ async function attachmentPart(
   return {
     type: "file",
     data: await conversation.readAttachment(attachment.file),
-    mediaType: attachment.mime ?? defaultMediaTypes[kind],
+    mediaType: modelMediaType(kind, attachment.mime),
     filename: attachment.name,
   };
 }
