@@ -54,8 +54,9 @@ export function withCallMetadata(
   });
 }
 
-export const reasoningOptions = (effort: Config["agentReasoningEffort"]) =>
-  effort && { openrouter: { reasoning: { effort } } };
+export const reasoningOptions = (effort: Config["agentReasoningEffort"]) => ({
+  openrouter: { reasoning: { effort } },
+});
 
 export class WorkLimitError extends Error {}
 

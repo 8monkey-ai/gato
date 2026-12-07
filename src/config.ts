@@ -32,7 +32,7 @@ const schema = z.object({
   AGENT_MODEL: z.string().min(1),
   AGENT_REASONING_EFFORT: z
     .enum(["none", "minimal", "low", "medium", "high", "xhigh"])
-    .optional(),
+    .default("high"),
   SUMMARY_MODEL: optionalText,
   IMAGE_PREPARATION_MODEL: optionalText,
   DOCUMENT_PREPARATION_MODEL: optionalText,

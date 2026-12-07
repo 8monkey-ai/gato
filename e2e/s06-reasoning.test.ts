@@ -44,13 +44,15 @@ test("§6 a configured reasoning effort goes to every agent call of the turn, bu
   ]);
 });
 
-test("§6 without a reasoning effort the agent call sends no reasoning setting", async () => {
+test("§6 without a reasoning effort setting the agent call asks for high effort", async () => {
   world = await createWorld();
   await world.start();
   world.telegram.push(42, { text: "Hi" });
   await turnEntry();
 
-  expect(world.llm.requests.map((r) => "reasoning" in r)).toEqual([false]);
+  expect(world.llm.requests.map((r) => r.reasoning)).toEqual([
+    { effort: "high" },
+  ]);
 });
 
 test("§6 an invalid reasoning effort stops the startup with an explanation", async () => {
