@@ -56,6 +56,7 @@ All configuration is in environment variables. Invalid values stop the startup w
 | `OPENROUTER_API_KEY`               | (required)                     | OpenRouter key.                                                                                                               |
 | `OPENROUTER_BASE_URL`              | `https://openrouter.ai/api/v1` | OpenRouter API address.                                                                                                       |
 | `AGENT_MODEL`                      | (required)                     | Base conversation model.                                                                                                      |
+| `AGENT_REASONING_EFFORT`           | `high`                         | Reasoning effort of agent calls, not of summaries or preparation: `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`.     |
 | `SUMMARY_MODEL`                    | `AGENT_MODEL`                  | Model for contact summaries.                                                                                                  |
 | `IMAGE_PREPARATION_MODEL`          | (none)                         | Model that describes images. Without it, images go to the main call.                                                          |
 | `DOCUMENT_PREPARATION_MODEL`       | (none)                         | Model that reads documents. Without it, documents go to the main call.                                                        |
