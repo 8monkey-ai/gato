@@ -30,6 +30,9 @@ const schema = z.object({
   OPENROUTER_API_KEY: z.string().min(1),
   OPENROUTER_BASE_URL: z.url().default("https://openrouter.ai/api/v1"),
   AGENT_MODEL: z.string().min(1),
+  AGENT_REASONING_EFFORT: z
+    .enum(["none", "minimal", "low", "medium", "high", "xhigh"])
+    .optional(),
   SUMMARY_MODEL: optionalText,
   IMAGE_PREPARATION_MODEL: optionalText,
   DOCUMENT_PREPARATION_MODEL: optionalText,
@@ -83,6 +86,7 @@ function toConfig(env: z.infer<typeof schema>) {
     country: env.AGENT_COUNTRY,
     timezone: env.AGENT_TIMEZONE,
     recentHistoryOnly: env.AGENT_RECENT_HISTORY,
+    agentReasoningEffort: env.AGENT_REASONING_EFFORT,
     openrouter: {
       apiKey: env.OPENROUTER_API_KEY,
       baseURL: env.OPENROUTER_BASE_URL,

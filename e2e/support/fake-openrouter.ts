@@ -8,9 +8,11 @@ export type LlmRequest = {
     function: { name: string; description?: string; parameters: unknown };
   }[];
   metadata?: Record<string, string>;
+  reasoning?: unknown;
 };
 
 export type LlmReply = {
+  reasoning?: string;
   text?: string;
   chunkDelayMs?: number;
   toolCalls?: { name: string; args: unknown }[];
@@ -141,6 +143,10 @@ function streamReply(
         controller.enqueue(
           encoder.encode(chunk({ role: "assistant", content: "" })),
         );
+        if (reply.reasoning)
+          controller.enqueue(
+            encoder.encode(chunk({ reasoning: reply.reasoning })),
+          );
         for (const piece of pieces) {
           if (reply.chunkDelayMs) await Bun.sleep(reply.chunkDelayMs);
           if (signal.aborted) return controller.close();

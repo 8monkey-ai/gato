@@ -21,7 +21,7 @@ import {
 } from "../skills/skills.ts";
 import type { McpServer } from "../tools/mcp.ts";
 import { buildContext } from "./context.ts";
-import type { Budget, createGateway } from "./models.ts";
+import { type Budget, type createGateway, reasoningOptions } from "./models.ts";
 import { createPreparer } from "./preparation.ts";
 import { fillTemplate, loadPrompts, type Prompts } from "./prompts.ts";
 import { contactSummary } from "./summary.ts";
@@ -69,6 +69,7 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
       instructions: systemPrompt(config, prompts, turn, instructions),
       messages,
       tools: tools.tools,
+      providerOptions: reasoningOptions(config.agentReasoningEffort),
       // The budget stops the turn at the limit and reports it; a lower stop would hide that.
       stopWhen: stepCountIs(config.turn.maxModelCalls + 1),
       abortSignal: budget.signal,
