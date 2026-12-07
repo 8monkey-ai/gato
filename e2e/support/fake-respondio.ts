@@ -112,7 +112,7 @@ export function messageEvent(options: {
   contact: number;
   traffic: "incoming" | "outgoing";
   text?: string;
-  attachment?: { type: string; url: string; fileName?: string };
+  attachment?: { type: string; url: string; fileName?: string; mime?: string };
   sender?: { source: string; userId?: number };
   messageId?: number;
   timestamp?: number;

@@ -9,7 +9,7 @@ export class PreparationError extends Error {}
 
 type PreparedKind = keyof Config["models"]["preparation"];
 
-export const defaultMediaTypes: Record<PreparedKind, string> = {
+const defaultMediaTypes: Record<PreparedKind, string> = {
   image: "image/jpeg",
   document: "application/pdf",
   audio: "audio/ogg",
@@ -17,6 +17,10 @@ export const defaultMediaTypes: Record<PreparedKind, string> = {
 
 export const isPreparedKind = (kind: string): kind is PreparedKind =>
   kind in defaultMediaTypes;
+
+// The model provider finds the format from the type without parameters such as "; codecs=opus".
+export const modelMediaType = (kind: PreparedKind, mime: string | undefined) =>
+  mime?.split(";")[0]?.trim().toLowerCase() || defaultMediaTypes[kind];
 
 export function createPreparer(deps: {
   models: Config["models"]["preparation"];
@@ -44,7 +48,7 @@ export function createPreparer(deps: {
             {
               type: "file",
               data: await deps.conversation.readAttachment(file),
-              mediaType: attachment.mime ?? defaultMediaTypes[kind],
+              mediaType: modelMediaType(kind, attachment.mime),
               filename: attachment.name,
             },
           ],
