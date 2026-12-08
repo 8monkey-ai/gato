@@ -22,6 +22,15 @@ export type LlmReply = {
 
 type Handler = (request: LlmRequest) => LlmReply | Promise<LlmReply>;
 
+type TranscriptionRequest = {
+  model: string;
+  file: { name: string; type: string; bytes: number[] };
+};
+
+type TranscriptionHandler = (
+  request: TranscriptionRequest,
+) => Pick<LlmReply, "text" | "status" | "hangMs">;
+
 export function systemText(request: LlmRequest): string {
   return contentText(
     request.messages.find((m) => m.role === "system")?.content,
@@ -51,29 +60,33 @@ export const isPreparationCall = (r: LlmRequest) =>
   );
 export const isMainCall = (r: LlmRequest) => r.stream === true;
 
+// The model list has only text-output models unless the request asks for all output modalities.
 export function startFakeOpenRouter(
-  models = ["test/agent", "test/summary", "test/vision", "test/audio"],
+  models = ["test/agent", "test/summary", "test/vision"],
 ) {
+  const transcriptionModels = ["test/audio"];
   const requests: LlmRequest[] = [];
   let handler: Handler = () => ({ text: "Hello from the agent." });
+  const stt = fakeTranscriptions();
   let counter = 0;
   const server = Bun.serve({
     port: 0,
     idleTimeout: 0,
     routes: {
-      "/api/v1/models": () =>
-        Response.json({ data: models.map((id) => ({ id })) }),
+      "/api/v1/models": (request) => {
+        const all =
+          new URL(request.url).searchParams.get("output_modalities") === "all";
+        const listed = all ? [...models, ...transcriptionModels] : models;
+        return Response.json({ data: listed.map((id) => ({ id })) });
+      },
+      "/api/v1/audio/transcriptions": stt.route,
       "/api/v1/chat/completions": {
         POST: async (request) => {
           const body = (await request.json()) as LlmRequest;
           requests.push(body);
           const reply = await handler(body);
-          if (reply.hangMs) await Bun.sleep(reply.hangMs);
-          if (reply.status)
-            return new Response(
-              JSON.stringify({ error: { message: "fake failure" } }),
-              { status: reply.status },
-            );
+          const failed = await failure(reply);
+          if (failed) return failed;
           const id = `gen-${++counter}`;
           return body.stream
             ? streamReply(id, body.model, reply, request.signal)
@@ -89,8 +102,57 @@ export function startFakeOpenRouter(
     respond(next: Handler) {
       handler = next;
     },
+    transcriptions: stt.transcriptions,
+    transcribe: stt.transcribe,
     stop: () => server.stop(true),
   };
+}
+
+function fakeTranscriptions() {
+  const transcriptions: TranscriptionRequest[] = [];
+  let handler: TranscriptionHandler = () => ({
+    text: "Transcript of the voice note.",
+  });
+  return {
+    transcriptions,
+    transcribe: (next: TranscriptionHandler) => {
+      handler = next;
+    },
+    route: {
+      POST: async (request: Request) => {
+        const body = await readTranscription(request);
+        transcriptions.push(body);
+        const reply = handler(body);
+        return (
+          (await failure(reply)) ?? Response.json({ text: reply.text ?? "" })
+        );
+      },
+    },
+  };
+}
+
+async function readTranscription(
+  request: Request,
+): Promise<TranscriptionRequest> {
+  const form = await request.formData();
+  const file = form.get("file") as File;
+  return {
+    model: form.get("model") as string,
+    file: {
+      name: file.name,
+      type: file.type,
+      bytes: [...(await file.bytes())],
+    },
+  };
+}
+
+async function failure(reply: Pick<LlmReply, "status" | "hangMs">) {
+  if (reply.hangMs) await Bun.sleep(reply.hangMs);
+  if (!reply.status) return undefined;
+  return Response.json(
+    { error: { message: "fake failure" } },
+    { status: reply.status },
+  );
 }
 
 const usage = { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 };

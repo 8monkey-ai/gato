@@ -4,6 +4,7 @@ import {
   streamText,
   type TextStreamPart,
   type ToolSet,
+  type TranscriptionModel,
 } from "ai";
 
 import type { Connection } from "../channels/channel.ts";
@@ -40,6 +41,7 @@ export type Turn = {
   trigger: Trigger;
   budget: Budget;
   model: (modelId: string, callType: string) => LanguageModel;
+  transcriptionModel: (modelId: string) => TranscriptionModel;
   delivery: ReturnType<typeof createDelivery>;
 };
 
@@ -92,6 +94,7 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
     models: config.models.preparation,
     prompts,
     model: (modelId) => turn.model(modelId, "preparation"),
+    transcriptionModel: turn.transcriptionModel,
     signal: budget.signal,
     conversation,
   });

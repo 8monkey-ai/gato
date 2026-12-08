@@ -120,6 +120,19 @@ test("§6 the startup model check ignores the effort", async () => {
   expect(app.logs.map((l) => l.event)).not.toContain("models.not_listed");
 });
 
+test("§6 an effort on the audio transcription model is not sent, because transcription has no reasoning", async () => {
+  world = await createWorld();
+  world.telegram.files.set("v", new Uint8Array([79, 103, 103, 83]));
+  const app = await world.start({ AUDIO_PREPARATION_MODEL: "test/audio:high" });
+  world.telegram.push(42, {
+    voice: { file_id: "v", file_unique_id: "v", duration: 1 },
+  });
+  await turnEntry();
+
+  expect(world.llm.transcriptions.map((r) => r.model)).toEqual(["test/audio"]);
+  expect(app.logs.map((l) => l.event)).not.toContain("models.not_listed");
+});
+
 test("§6 the model's reasoning is never delivered or recorded", async () => {
   world = await createWorld();
   world.llm.respond(() => ({
