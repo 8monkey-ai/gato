@@ -55,8 +55,7 @@ All configuration is in environment variables. Invalid values stop the startup w
 | `HTTP_PORT`                        | `3000`                         | Port for webhooks and `/health`.                                                                                              |
 | `OPENROUTER_API_KEY`               | (required)                     | OpenRouter key.                                                                                                               |
 | `OPENROUTER_BASE_URL`              | `https://openrouter.ai/api/v1` | OpenRouter API address.                                                                                                       |
-| `AGENT_MODEL`                      | (required)                     | Base conversation model.                                                                                                      |
-| `AGENT_REASONING_EFFORT`           | `high`                         | Reasoning effort of agent calls, not of summaries or preparation: `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`.     |
+| `AGENT_MODEL`                      | (required)                     | Base conversation model. Each model setting can end with a reasoning effort, for example `openai/gpt-5:high`.                 |
 | `SUMMARY_MODEL`                    | `AGENT_MODEL`                  | Model for contact summaries.                                                                                                  |
 | `IMAGE_PREPARATION_MODEL`          | (none)                         | Model that describes images. Without it, images go to the main call.                                                          |
 | `DOCUMENT_PREPARATION_MODEL`       | (none)                         | Model that reads documents. Without it, documents go to the main call.                                                        |
@@ -75,6 +74,8 @@ All configuration is in environment variables. Invalid values stop the startup w
 | `MCP_<NAME>_URL`                   | (required for each server)     | Streamable HTTP address of the server.                                                                                        |
 | `MCP_<NAME>_BEARER_TOKEN`          | (none)                         | Static bearer token for the server.                                                                                           |
 | `MCP_<NAME>_TOOLS`                 | (none)                         | Permitted tools. The agent sees them by their own names.                                                                      |
+
+A reasoning effort is `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`. A model setting without an effort uses the default of the gateway.
 
 ### Telegram
 

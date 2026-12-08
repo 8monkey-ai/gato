@@ -4,9 +4,25 @@ import { type LanguageModel, wrapLanguageModel } from "ai";
 import type { Config } from "../config.ts";
 import { log } from "../log.ts";
 
+const efforts = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+const isEffort = (value: string): value is (typeof efforts)[number] =>
+  (efforts as readonly string[]).includes(value);
+
+// Only the last segment can be an effort, so gateway variants such as `:free` stay in the name.
+function parseModel(setting: string) {
+  const at = setting.lastIndexOf(":");
+  const effort = setting.slice(at + 1);
+  return at > 0 && isEffort(effort)
+    ? { id: setting.slice(0, at), effort }
+    : { id: setting };
+}
+
 export function createGateway(config: Config["openrouter"]) {
   const provider = createOpenRouter({ ...config, compatibility: "strict" });
-  return (modelId: string) => provider(modelId);
+  return (setting: string) => {
+    const { id, effort } = parseModel(setting);
+    return provider(id, effort ? { reasoning: { effort } } : {});
+  };
 }
 
 export async function checkModels(config: Config) {
@@ -26,10 +42,12 @@ export async function checkModels(config: Config) {
   const { data } = (await response.json()) as { data: { id: string }[] };
   const known = new Set(data.map((model) => model.id));
   const { agent, summary, preparation } = config.models;
-  const configured = new Set([agent, summary, ...Object.values(preparation)]);
-  const missing = [...configured].filter(
-    (id): id is string => !!id && !known.has(id),
+  const configured = new Set(
+    [agent, summary, ...Object.values(preparation)]
+      .filter((setting) => setting !== undefined)
+      .map((setting) => parseModel(setting).id),
   );
+  const missing = [...configured].filter((id) => !known.has(id));
   // Gateways can resolve their own model names, for example agent aliases, only when they are called.
   if (missing.length) log.warn("models.not_listed", { models: missing });
 }
@@ -53,10 +71,6 @@ export function withCallMetadata(
     },
   });
 }
-
-export const reasoningOptions = (effort: Config["agentReasoningEffort"]) => ({
-  openrouter: { reasoning: { effort } },
-});
 
 export class WorkLimitError extends Error {}
 
