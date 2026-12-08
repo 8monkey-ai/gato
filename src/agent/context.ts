@@ -10,6 +10,7 @@ import {
   modelMediaType,
   type Preparer,
 } from "./preparation.ts";
+import { isPasswordProtected } from "./protected-pdf.ts";
 
 type Part = TextPart | FilePart;
 
@@ -89,6 +90,16 @@ async function attachmentPart(
     return {
       type: "text",
       text: `[${label}: the file could not be retrieved]`,
+    };
+  if (
+    modelMediaType(kind, attachment.mime) === "application/pdf" &&
+    (await isPasswordProtected(
+      await conversation.readAttachment(attachment.file),
+    ))
+  )
+    return {
+      type: "text",
+      text: `[${label}: the original content was replaced because the PDF is password-protected]`,
     };
   const prepared = await prepare(entry, attachment, attachment.file);
   if (prepared !== undefined) {
