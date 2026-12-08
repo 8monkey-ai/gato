@@ -29,7 +29,6 @@ const promptNames = [
   "summary",
   "prepare-image",
   "prepare-document",
-  "prepare-audio",
   "nudge",
   "continue",
   "tool-read-skill",

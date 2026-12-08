@@ -3,7 +3,6 @@ import { join } from "node:path";
 import continuePath from "../../prompts/continue.txt" with { type: "file" };
 import conversationPath from "../../prompts/conversation.txt" with { type: "file" };
 import nudgePath from "../../prompts/nudge.txt" with { type: "file" };
-import prepareAudioPath from "../../prompts/prepare-audio.txt" with { type: "file" };
 import prepareDocumentPath from "../../prompts/prepare-document.txt" with { type: "file" };
 import prepareImagePath from "../../prompts/prepare-image.txt" with { type: "file" };
 import summaryPath from "../../prompts/summary.txt" with { type: "file" };
@@ -15,7 +14,6 @@ const defaults = {
   continue: continuePath,
   conversation: conversationPath,
   nudge: nudgePath,
-  "prepare-audio": prepareAudioPath,
   "prepare-document": prepareDocumentPath,
   "prepare-image": prepareImagePath,
   summary: summaryPath,

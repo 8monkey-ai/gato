@@ -1,3 +1,4 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { type LanguageModel, wrapLanguageModel } from "ai";
 
@@ -19,14 +20,22 @@ function parseModel(setting: string) {
 
 export function createGateway(config: Config["openrouter"]) {
   const provider = createOpenRouter({ ...config, compatibility: "strict" });
-  return (setting: string) => {
-    const { id, effort } = parseModel(setting);
-    return provider(id, effort ? { reasoning: { effort } } : {});
+  // The OpenRouter provider has no transcription model, and OpenRouter accepts the OpenAI transcription request.
+  const transcription = createOpenAI(config);
+  return {
+    language: (setting: string) => {
+      const { id, effort } = parseModel(setting);
+      return provider(id, effort ? { reasoning: { effort } } : {});
+    },
+    // Transcription has no reasoning, so the effort of the setting is not sent.
+    transcription: (setting: string) =>
+      transcription.transcription(parseModel(setting).id),
   };
 }
 
 export async function checkModels(config: Config) {
-  const url = `${config.openrouter.baseURL}/models`;
+  // The default list has only text-output models, so transcription models are missing from it.
+  const url = `${config.openrouter.baseURL}/models?output_modalities=all`;
   const response = await fetch(url, {
     headers: { authorization: `Bearer ${config.openrouter.apiKey}` },
     signal: AbortSignal.timeout(15_000),
@@ -104,6 +113,17 @@ export function createBudget(
           },
         },
       }),
+    limitTranscription: (
+      model: ReturnType<ReturnType<typeof createGateway>["transcription"]>,
+    ) => ({
+      specificationVersion: model.specificationVersion,
+      provider: model.provider,
+      modelId: model.modelId,
+      doGenerate: (options: Parameters<typeof model.doGenerate>[0]) => {
+        count();
+        return model.doGenerate(options);
+      },
+    }),
   };
 }
 

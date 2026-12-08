@@ -80,6 +80,8 @@ Ordinary message text, captions, and supplied descriptions stay with the message
 | Documents, including PDFs        | Read the document and return its textual content or interpretation |
 | Audio, including voice notes     | Transcribe the audio as text                                       |
 
+The image and document preparation models are chat models. The audio preparation model is a speech-to-text (transcription) model: the harness sends the audio to the gateway's transcription endpoint, and the transcript is the model's text response.
+
 The same rule applies to all three categories:
 
 - **No preparation model configured for that category:** the original file is attached to the main generation call, with no extra model call for that attachment.
@@ -135,7 +137,7 @@ A successful result and its date are saved in summary.txt for reuse under the ru
 
 ## 5. Instructions and skills
 
-Every instruction that the harness itself gives a model is a file. This includes the base conversation instructions, the summary prompt, the attachment preparation prompts, and the nudge instruction. These texts are never hardcoded or set as configuration values. The `prompts` folder of the harness repository holds the default files, and the harness build contains them. Deployment can identify a mounted prompts folder instead. That folder replaces the whole set and must contain a file for each default prompt. Business instructions come from the skills checkout described below.
+Every instruction that the harness itself gives a model is a file. This includes the base conversation instructions, the summary prompt, the image and document preparation prompts, and the nudge instruction. These texts are never hardcoded or set as configuration values. The `prompts` folder of the harness repository holds the default files, and the harness build contains them. Deployment can identify a mounted prompts folder instead. That folder replaces the whole set and must contain a file for each default prompt. Business instructions come from the skills checkout described below.
 
 Deployment identifies a mounted GitHub skills checkout. The external deployment process owns its updates; the harness reads the mounted material. Repository-level instructions and a skill catalogue are loaded, and the agent reads relevant skills before answering. The [Agent Skills specification](https://agentskills.io/specification) is the upstream format reference.
 
@@ -165,7 +167,7 @@ Before content reaches the agent, filtering retains common material and the sele
 
 A turn uses current instructions, selected history and summary, relevant skills, permitted tools, today's date, and private contact context. The private contact context includes the contact's id on its connection, so that tools can name the current contact. Internal contact identifiers must not appear in customer replies.
 
-Deployment selects the base model, optional summary model, optional preparation models for images/documents/audio, maximum response time, and maximum work per turn, such as the number of model/tool rounds. Each model setting can end with a reasoning effort, as `provider/model:effort`, for example `openai/gpt-5:high`. The effort is `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`, and applies to every call of that model. Only the last `:` segment can be an effort. A last segment that is not an effort stays part of the model name, so gateway variants such as `openai/gpt-5:free` keep working, and `openai/gpt-5:free:high` asks the `:free` variant for high effort. A model without an effort sends no effort, so the gateway's default applies. An omitted summary model takes the whole base model setting, including its effort. Summary generation, preparation calls, and retries count toward the overall limits. Reaching a limit stops the turn and records the outcome. A deliberately skipped response is not a failure.
+Deployment selects the base model, optional summary model, optional preparation models for images/documents/audio, maximum response time, and maximum work per turn, such as the number of model/tool rounds. Each model setting can end with a reasoning effort, as `provider/model:effort`, for example `openai/gpt-5:high`. The effort is `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`, and applies to every call of that model. Only the last `:` segment can be an effort. A last segment that is not an effort stays part of the model name, so gateway variants such as `openai/gpt-5:free` keep working, and `openai/gpt-5:free:high` asks the `:free` variant for high effort. A model without an effort sends no effort, so the gateway's default applies. A transcription model has no reasoning, so the audio preparation model sends no effort. An omitted summary model takes the whole base model setting, including its effort. Summary generation, preparation calls, and retries count toward the overall limits. Reaching a limit stops the turn and records the outcome. A deliberately skipped response is not a failure.
 
 Delivery is configurable without application changes. The customer-service defaults are:
 

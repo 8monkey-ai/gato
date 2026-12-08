@@ -69,6 +69,13 @@ test("§10 a model that the gateway does not list is reported and the harness st
   expect(warning.models).toEqual(["team/agent-alias"]);
 });
 
+test("§10 the startup model check finds transcription models, which only the list of all output modalities has", async () => {
+  world = await createWorld();
+  const app = await world.start({ AUDIO_PREPARATION_MODEL: "test/audio" });
+  expect(app.started).toBe(true);
+  expect(app.logs.map((l) => l.event)).not.toContain("models.not_listed");
+});
+
 test("§10 the configured timezone sets today's date", async () => {
   world = await createWorld();
   await world.start({ AGENT_TIMEZONE: "Pacific/Kiritimati" });

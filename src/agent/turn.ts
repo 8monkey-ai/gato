@@ -37,11 +37,13 @@ export function createTurnRunner(deps: AgentDeps) {
     });
     const model = (modelId: string, callType: string) =>
       budget.limit(
-        withCallMetadata(deps.gateway(modelId), {
+        withCallMetadata(deps.gateway.language(modelId), {
           call_type: callType,
           contact_id: conversation.contact,
         }),
       );
+    const transcriptionModel = (modelId: string) =>
+      budget.limitTranscription(deps.gateway.transcription(modelId));
     const turn = {
       id,
       conversation,
@@ -50,6 +52,7 @@ export function createTurnRunner(deps: AgentDeps) {
       budget,
       delivery,
       model,
+      transcriptionModel,
     };
     const result = await execute(deps, turn, interruption);
     await finish(turn, started, result, where);

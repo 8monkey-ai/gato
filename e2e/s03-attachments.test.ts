@@ -92,14 +92,13 @@ test("§3 categories choose independently: audio is transcribed while images go 
   world.telegram.push(42, photo);
   await waitUntil(() => world.telegram.sent.length === 2);
 
-  expect(
-    world.llm.requests.filter(isPreparationCall).map((r) => r.model),
-  ).toEqual(["test/audio"]);
+  expect(world.llm.transcriptions.map((r) => r.model)).toEqual(["test/audio"]);
+  expect(world.llm.requests.filter(isPreparationCall)).toHaveLength(0);
   const main = world.llm
     .mainRequests()[1]!
     .messages.filter((m) => m.role === "user");
   expect(main.map((m) => contentText(m.content))).toEqual([
-    "[audio attached. Transcript of the audio by a model: A red cup on a table.]",
+    "[audio attached. Transcript of the audio by a model: Transcript of the voice note.]",
     "<image_url>",
   ]);
 });
@@ -115,6 +114,34 @@ test("§3 a preparation failure is a processing failure and nothing is invented"
   expect((await chat()).find((e) => e.tag === "turn")?.meta.outcome).toBe(
     "failed",
   );
+  expect(world.llm.mainRequests()).toHaveLength(0);
+  expect(world.telegram.sent).toHaveLength(0);
+});
+
+test("§3 an audio transcription failure is a processing failure and nothing is invented", async () => {
+  await startWithFiles({ AUDIO_PREPARATION_MODEL: "test/audio" });
+  world.llm.transcribe(() => ({ status: 400 }));
+  world.telegram.push(42, voice);
+
+  await waitUntil(async () => (await chat()).some((e) => e.tag === "turn"));
+  expect((await chat()).find((e) => e.tag === "turn")?.meta.outcome).toBe(
+    "failed",
+  );
+  expect(world.llm.transcriptions).toHaveLength(1);
+  expect(world.llm.mainRequests()).toHaveLength(0);
+  expect(world.telegram.sent).toHaveLength(0);
+});
+
+test("§3 an empty audio transcript is a processing failure and nothing is invented", async () => {
+  await startWithFiles({ AUDIO_PREPARATION_MODEL: "test/audio" });
+  world.llm.transcribe(() => ({ text: " " }));
+  world.telegram.push(42, voice);
+
+  await waitUntil(async () => (await chat()).some((e) => e.tag === "turn"));
+  expect((await chat()).find((e) => e.tag === "turn")?.meta.outcome).toBe(
+    "failed",
+  );
+  expect(world.llm.transcriptions).toHaveLength(1);
   expect(world.llm.mainRequests()).toHaveLength(0);
   expect(world.telegram.sent).toHaveLength(0);
 });
@@ -216,9 +243,8 @@ test("§3 an operator attachment stays in history, attributed to the human colle
 async function sendVoiceNoteWithCodec(env: Record<string, string> = {}) {
   world = await createWorld();
   world.respondio.files.set("voice.ogg", new Uint8Array([79, 103, 103, 83]));
-  world.llm.respond((r) =>
-    isPreparationCall(r) ? { text: "Is it in stock?" } : { text: "Yes." },
-  );
+  world.llm.transcribe(() => ({ text: "Is it in stock?" }));
+  world.llm.respond(() => ({ text: "Yes." }));
   const app = await world.start(env, "respondio");
   const attachment = {
     type: "audio",
@@ -258,15 +284,23 @@ test("§3 without a preparation model a voice note with codec parameters goes to
   ).toMatchObject([{ kind: "audio", mime: "audio/ogg; codecs=opus" }]);
 });
 
-test("§3 an audio preparation model gets a voice note with codec parameters as ogg audio", async () => {
+test("§3 an audio preparation model transcribes a voice note with codec parameters through the transcription endpoint", async () => {
   const record = await sendVoiceNoteWithCodec({
     AUDIO_PREPARATION_MODEL: "test/audio",
   });
 
   expect(record.find((e) => e.tag === "turn")?.meta.outcome).toBe("completed");
-  expect(world.llm.requests.filter(isPreparationCall).map(audioParts)).toEqual([
-    ["ogg"],
+  expect(world.llm.transcriptions).toEqual([
+    {
+      model: "test/audio",
+      file: { name: "audio.ogg", type: "audio/ogg", bytes: [79, 103, 103, 83] },
+    },
   ]);
+  expect(world.llm.requests.filter(isPreparationCall)).toHaveLength(0);
+  expect(world.llm.mainRequests().map(audioParts)).toEqual([[]]);
+  expect(contentText(lastUser(world.llm.mainRequests()[0]!).content)).toBe(
+    "[audio attached. Transcript of the audio by a model: Is it in stock?]",
+  );
   expect(
     record.find((e) => e.tag === "customer")?.meta.attachments,
   ).toMatchObject([
