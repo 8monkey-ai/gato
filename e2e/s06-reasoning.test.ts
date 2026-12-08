@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { readChat, startApp, waitUntil } from "./support/app.ts";
+import { readChat, waitUntil, writeChat } from "./support/app.ts";
 import {
   isPreparationCall,
+  isSummaryCall,
   type LlmRequest,
 } from "./support/fake-openrouter.ts";
 import { createWorld, type World } from "./support/world.ts";
@@ -15,8 +16,30 @@ const turnEntry = () =>
   waitUntil(async () => (await chat()).find((e) => e.tag === "turn"));
 const hasToolResult = (r: LlmRequest) =>
   r.messages.some((m) => m.role === "tool");
+const sentModels = () =>
+  world.llm.requests.map((r) => [r.metadata?.call_type, r.model, r.reasoning]);
 
-test("§6 a configured reasoning effort goes to every agent call of the turn, but not to preparation", async () => {
+async function greet(env: Record<string, string>) {
+  world = await createWorld();
+  await world.start(env);
+  world.telegram.push(42, { text: "Hi" });
+  await turnEntry();
+}
+
+async function sendPhoto(env: Record<string, string>) {
+  world = await createWorld();
+  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.llm.respond((r) =>
+    isPreparationCall(r) ? { text: "A cup." } : { text: "Nice cup." },
+  );
+  await world.start(env);
+  world.telegram.push(42, {
+    photo: [{ file_id: "p", file_unique_id: "p", width: 1, height: 1 }],
+  });
+  await turnEntry();
+}
+
+test("§6 each model's effort goes to every call of that model", async () => {
   world = await createWorld();
   world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
   world.llm.respond((r) =>
@@ -27,43 +50,74 @@ test("§6 a configured reasoning effort goes to every agent call of the turn, bu
         : { toolCalls: [{ name: "read_skill", args: { skill: "menu" } }] },
   );
   await world.start({
-    AGENT_REASONING_EFFORT: "low",
-    IMAGE_PREPARATION_MODEL: "test/vision",
+    AGENT_MODEL: "test/agent:low",
+    IMAGE_PREPARATION_MODEL: "test/vision:high",
   });
   world.telegram.push(42, {
     photo: [{ file_id: "p", file_unique_id: "p", width: 1, height: 1 }],
   });
   await turnEntry();
 
-  expect(
-    world.llm.requests.map((r) => [r.metadata?.call_type, r.reasoning]),
-  ).toEqual([
-    ["preparation", undefined],
-    ["message", { effort: "low" }],
-    ["message", { effort: "low" }],
+  expect(sentModels()).toEqual([
+    ["preparation", "test/vision", { effort: "high" }],
+    ["message", "test/agent", { effort: "low" }],
+    ["message", "test/agent", { effort: "low" }],
   ]);
 });
 
-test("§6 without a reasoning effort setting the agent call asks for high effort", async () => {
+test("§6 a model without an effort sends no effort", async () => {
+  await greet({});
+  expect(sentModels()).toEqual([["message", "test/agent", undefined]]);
+});
+
+test("§6 an omitted summary model takes the base model with its effort", async () => {
   world = await createWorld();
-  await world.start();
+  const old = new Date(Date.now() - 5 * 86_400_000).toISOString();
+  await writeChat(
+    world.dataDir,
+    world.telegram.connectionId,
+    "42",
+    `[${old}] customer {"ref":"a"}\n  I need 40 cups\n`,
+  );
+  world.llm.respond((r) =>
+    isSummaryCall(r) ? { text: "Notes" } : { text: "Hello again." },
+  );
+  await world.start({ AGENT_MODEL: "test/agent:medium" });
   world.telegram.push(42, { text: "Hi" });
   await turnEntry();
 
-  expect(world.llm.requests.map((r) => r.reasoning)).toEqual([
-    { effort: "high" },
+  expect(sentModels()).toEqual([
+    ["summary", "test/agent", { effort: "medium" }],
+    ["message", "test/agent", { effort: "medium" }],
   ]);
 });
 
-test("§6 an invalid reasoning effort stops the startup with an explanation", async () => {
-  world = await createWorld();
-  const app = await startApp({
-    ...world.baseEnv,
-    ...world.telegramEnv,
-    AGENT_REASONING_EFFORT: "max",
+test("§6 a last segment that is not an effort stays part of the model name", async () => {
+  await sendPhoto({
+    AGENT_MODEL: "test/agent:free",
+    IMAGE_PREPARATION_MODEL: "test/vision:max",
   });
-  expect(app.started).toBe(false);
-  expect(app.startError).toContain("AGENT_REASONING_EFFORT");
+  expect(sentModels()).toEqual([
+    ["preparation", "test/vision:max", undefined],
+    ["message", "test/agent:free", undefined],
+  ]);
+});
+
+test("§6 an effort after a gateway variant asks that variant for the effort", async () => {
+  await greet({ AGENT_MODEL: "test/agent:free:high" });
+  expect(sentModels()).toEqual([
+    ["message", "test/agent:free", { effort: "high" }],
+  ]);
+});
+
+test("§6 the startup model check ignores the effort", async () => {
+  world = await createWorld();
+  const app = await world.start({
+    AGENT_MODEL: "test/agent:low",
+    IMAGE_PREPARATION_MODEL: "test/vision:xhigh",
+  });
+  expect(app.started).toBe(true);
+  expect(app.logs.map((l) => l.event)).not.toContain("models.not_listed");
 });
 
 test("§6 the model's reasoning is never delivered or recorded", async () => {
