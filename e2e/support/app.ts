@@ -1,6 +1,8 @@
-import { mkdtemp } from "node:fs/promises";
+import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { $ } from "bun";
 
 const repoRoot = join(import.meta.dir, "../..");
 
@@ -8,6 +10,18 @@ export type LogLine = { event: string; level: string; [key: string]: unknown };
 
 export async function tempDir(prefix = "gato-e2e-") {
   return mkdtemp(join(tmpdir(), prefix));
+}
+
+// The source copy is deleted before the start, so a binary that reads files from the source tree fails.
+export async function buildBinary(buildDir: string) {
+  const source = join(buildDir, "source");
+  for (const entry of ["package.json", "tsconfig.json", "src", "prompts"])
+    await cp(join(repoRoot, entry), join(source, entry), { recursive: true });
+  await symlink(join(repoRoot, "node_modules"), join(source, "node_modules"));
+  const binary = join(buildDir, "gato");
+  await $`bun run build --outfile ${binary}`.cwd(source).quiet();
+  await rm(source, { recursive: true });
+  return binary;
 }
 
 export async function waitUntil<T>(

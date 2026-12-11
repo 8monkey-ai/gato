@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { MagickFormat } from "@imagemagick/magick-wasm";
+
 import {
   readChat,
   stalled,
@@ -9,6 +11,7 @@ import {
 } from "./support/app.ts";
 import { systemText } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -170,7 +173,7 @@ test("§10 each model call tells the gateway its call type and contact", async (
     "43",
     stalled(36, 30),
   );
-  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.telegram.files.set("p", image(MagickFormat.Jpeg));
   await world.start({
     IMAGE_PREPARATION_MODEL: "test/vision",
     NUDGES_ENABLED: "true",

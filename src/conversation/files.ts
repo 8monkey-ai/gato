@@ -2,6 +2,7 @@ import type { Connection } from "../channels/channel.ts";
 import { log, redact } from "../log.ts";
 import type { Attachment, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
+import { toModelImage } from "./images.ts";
 
 const downloads = new Map<string, Promise<Partial<Attachment>>>();
 
@@ -39,11 +40,15 @@ async function retrieve(
   let fields: Partial<Attachment>;
   try {
     const { bytes, mime } = await connection.download(attachment.source);
+    const stored =
+      attachment.kind === "image"
+        ? await toModelImage(bytes)
+        : { bytes, mime: attachment.mime ?? mime };
     const file = await conversation.writeAttachment(
-      bytes,
+      stored.bytes,
       attachment.name ?? attachment.kind,
     );
-    fields = { file, mime: attachment.mime ?? mime };
+    fields = { file, mime: stored.mime };
   } catch (error) {
     const reason = redact((error as Error).message);
     log.warn("attachment.retrieval_failed", {

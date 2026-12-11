@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "check": "bun fmt --check && bun lint && bun test",
-    "build": "bun build src/main.ts --compile --minify --sourcemap --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/gato"
+    "build": "bun build src/main.ts src/conversation/image-worker.ts --compile --minify --sourcemap --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/gato"
   },
   "peerDependencies": {
     "typescript": "^7"
@@ -21,6 +21,7 @@
     "@ai-sdk/mcp": "^2.0.91",
     "@ai-sdk/openai": "^4.0.130",
     "@cantoo/pdf-lib": "^2.11.1",
+    "@imagemagick/magick-wasm": "^0.0.47",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@respond-io/typescript-sdk": "^1.4.0",
     "ai": "^7.0.163",

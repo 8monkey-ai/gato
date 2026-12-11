@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
+import { MagickFormat } from "@imagemagick/magick-wasm";
+
 import { readChat, waitUntil } from "./support/app.ts";
 import {
   contentText,
@@ -9,12 +11,13 @@ import {
   type LlmRequest,
 } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
 afterEach(async () => world.close());
 
-const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+const png = image(MagickFormat.Png);
 const photo = {
   photo: [{ file_id: "photo-1", file_unique_id: "p1", width: 9, height: 9 }],
 };

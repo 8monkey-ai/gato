@@ -5,6 +5,7 @@ import type { ChannelFactory } from "./channels/channel.ts";
 import { respondio } from "./channels/respondio/respondio.ts";
 import { telegram } from "./channels/telegram/telegram.ts";
 import { readConfig } from "./config.ts";
+import { stopImageWorker } from "./conversation/images.ts";
 import { createConversationService } from "./conversation/service.ts";
 import type { Env } from "./env.ts";
 import { startHttp } from "./http.ts";
@@ -81,6 +82,7 @@ async function serve({
     ready = false;
     await Promise.all([...connections.map((c) => c.stop()), nudges.stop()]);
     await service.stop(config.shutdownMs);
+    stopImageWorker();
     await server.stop();
   };
 }

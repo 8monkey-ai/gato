@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { MagickFormat } from "@imagemagick/magick-wasm";
+
 import { type App, readChat, waitUntil } from "./support/app.ts";
 import {
   contentText,
@@ -7,6 +9,7 @@ import {
   type LlmRequest,
 } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -47,7 +50,7 @@ function sender(app: App) {
 
 test("Journey 1: shared service keeps every contribution attributed and echoes appear once", async () => {
   world = await createWorld();
-  world.respondio.files.set("map.png", new Uint8Array([1, 2, 3]));
+  world.respondio.files.set("map.png", image(MagickFormat.Png));
   world.llm.respond((request) => ({
     text: `Answer to ${lastUserText(request)}`,
   }));

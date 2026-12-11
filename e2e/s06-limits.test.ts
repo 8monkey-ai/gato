@@ -1,8 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { MagickFormat } from "@imagemagick/magick-wasm";
+
 import { readChat, waitUntil } from "./support/app.ts";
 import { isPreparationCall } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -34,7 +37,7 @@ test("§6 reaching the model call limit stops the turn and records the outcome",
 
 test("§6 preparation calls count toward the model call limit", async () => {
   world = await createWorld();
-  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.telegram.files.set("p", image(MagickFormat.Jpeg));
   world.llm.respond(() => ({ text: "A cup." }));
   await world.start({
     TURN_MAX_MODEL_CALLS: "1",

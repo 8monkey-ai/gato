@@ -1,11 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { MagickFormat } from "@imagemagick/magick-wasm";
+
 import { readChat, waitUntil, writeChat } from "./support/app.ts";
 import {
   isPreparationCall,
   isSummaryCall,
   type LlmRequest,
 } from "./support/fake-openrouter.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -28,7 +31,7 @@ async function greet(env: Record<string, string>) {
 
 async function sendPhoto(env: Record<string, string>) {
   world = await createWorld();
-  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.telegram.files.set("p", image(MagickFormat.Jpeg));
   world.llm.respond((r) =>
     isPreparationCall(r) ? { text: "A cup." } : { text: "Nice cup." },
   );
@@ -41,7 +44,7 @@ async function sendPhoto(env: Record<string, string>) {
 
 test("§6 each model's effort goes to every call of that model", async () => {
   world = await createWorld();
-  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.telegram.files.set("p", image(MagickFormat.Jpeg));
   world.llm.respond((r) =>
     isPreparationCall(r)
       ? { text: "A cup." }

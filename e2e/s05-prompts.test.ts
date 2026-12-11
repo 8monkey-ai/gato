@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { cp, rm, symlink } from "node:fs/promises";
+import { rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
-import { $ } from "bun";
+import { MagickFormat } from "@imagemagick/magick-wasm";
 
 import {
   type App,
+  buildBinary,
   minutesAgo,
   readChat,
   stalled,
@@ -19,6 +20,7 @@ import {
   type LlmRequest,
   systemText,
 } from "./support/fake-openrouter.ts";
+import { image } from "./support/images.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -78,7 +80,7 @@ test("§5 a mounted prompts folder replaces the built-in prompts", async () => {
     "43",
     stalled(36, 30),
   );
-  world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
+  world.telegram.files.set("p", image(MagickFormat.Jpeg));
   await world.start({
     PROMPTS_DIR: await writePrompts(),
     IMAGE_PREPARATION_MODEL: "test/vision",
@@ -102,23 +104,10 @@ test("§5 a mounted prompts folder replaces the built-in prompts", async () => {
   );
 });
 
-// The source copy is deleted before the start, so a binary that reads prompts from the source tree fails.
-async function buildFromCopy(buildDir: string) {
-  const repoRoot = join(import.meta.dir, "..");
-  const source = join(buildDir, "source");
-  for (const entry of ["package.json", "tsconfig.json", "src", "prompts"])
-    await cp(join(repoRoot, entry), join(source, entry), { recursive: true });
-  await symlink(join(repoRoot, "node_modules"), join(source, "node_modules"));
-  const binary = join(buildDir, "gato");
-  await $`bun run build --outfile ${binary}`.cwd(source).quiet();
-  await rm(source, { recursive: true });
-  return binary;
-}
-
 test("§5 the harness build contains the default prompts", async () => {
   world = await createWorld();
   const buildDir = await tempDir("gato-build-");
-  const binary = await buildFromCopy(buildDir);
+  const binary = await buildBinary(buildDir);
   const app = await startApp(
     { ...world.baseEnv, ...world.telegramEnv },
     { command: [binary], cwd: await tempDir("gato-cwd-") },

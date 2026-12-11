@@ -3,6 +3,7 @@ import type { FilePart, ModelMessage, TextPart } from "ai";
 import type { Connection } from "../channels/channel.ts";
 import { ensureFiles } from "../conversation/files.ts";
 import { isVisible } from "../conversation/history.ts";
+import { isModelImageType } from "../conversation/images.ts";
 import type { Attachment, Entry, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
 import {
@@ -91,15 +92,17 @@ async function attachmentPart(
       type: "text",
       text: `[${label}: the file could not be retrieved]`,
     };
-  if (
-    modelMediaType(kind, attachment.mime) === "application/pdf" &&
-    (await isPasswordProtected(
-      await conversation.readAttachment(attachment.file),
-    ))
-  )
+  const mediaType = modelMediaType(kind, attachment.mime);
+  const replaced = await replacedBecause(
+    conversation,
+    kind,
+    mediaType,
+    attachment.file,
+  );
+  if (replaced)
     return {
       type: "text",
-      text: `[${label}: the original content was replaced because the PDF is password-protected]`,
+      text: `[${label}: the original content was replaced because ${replaced}]`,
     };
   const prepared = await prepare(entry, attachment, attachment.file);
   if (prepared !== undefined) {
@@ -111,9 +114,25 @@ async function attachmentPart(
   return {
     type: "file",
     data: await conversation.readAttachment(attachment.file),
-    mediaType: modelMediaType(kind, attachment.mime),
+    mediaType,
     filename: attachment.name,
   };
+}
+
+async function replacedBecause(
+  conversation: Conversation,
+  kind: string,
+  mediaType: string,
+  file: string,
+) {
+  if (kind === "image" && !isModelImageType(mediaType))
+    return "the image could not be read";
+  if (
+    mediaType === "application/pdf" &&
+    (await isPasswordProtected(await conversation.readAttachment(file)))
+  )
+    return "the PDF is password-protected";
+  return undefined;
 }
 
 function toMessages(entry: MessageEntry, parts: Part[]): ModelMessage[] {
