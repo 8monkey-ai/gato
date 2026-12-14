@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/heic-decode": "^2.0.1",
     "@types/json-schema": "^7.0.15",
     "bun-types": "^1.4.4-canary.20261103T140956"
   },
@@ -25,6 +26,7 @@
     "@respond-io/typescript-sdk": "^1.4.0",
     "ai": "^7.0.163",
     "grammy": "^1.46.0",
+    "heic-decode": "^2.1.0",
     "zod": "^4.6.7"
   },
   "version": "0.3.0"
