@@ -5,12 +5,8 @@ import { ensureFiles } from "../conversation/files.ts";
 import { isVisible } from "../conversation/history.ts";
 import type { Attachment, Entry, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
-import {
-  isPreparedKind,
-  modelMediaType,
-  type Preparer,
-} from "./preparation.ts";
-import { isPasswordProtected } from "./protected-pdf.ts";
+import { isPreparedKind, modelFile, ReplacedFileError } from "./model-file.ts";
+import type { Preparer } from "./preparation.ts";
 
 type Part = TextPart | FilePart;
 
@@ -86,34 +82,28 @@ async function attachmentPart(
       text: `[${label}: this attachment type is not supported and cannot be viewed]`,
     };
   }
-  if (!attachment.file)
+  const { file } = attachment;
+  if (!file)
     return {
       type: "text",
       text: `[${label}: the file could not be retrieved]`,
     };
-  if (
-    modelMediaType(kind, attachment.mime) === "application/pdf" &&
-    (await isPasswordProtected(
-      await conversation.readAttachment(attachment.file),
-    ))
-  )
-    return {
-      type: "text",
-      text: `[${label}: the original content was replaced because the PDF is password-protected]`,
-    };
-  const prepared = await prepare(entry, attachment, attachment.file);
-  if (prepared !== undefined) {
+  const load = async () =>
+    modelFile(kind, attachment, await conversation.readAttachment(file));
+  try {
+    const prepared = await prepare(entry, attachment, load);
+    if (prepared === undefined) return await load();
     return {
       type: "text",
       text: `[${label} attached. ${preparedAs[kind]}: ${prepared}]`,
     };
+  } catch (error) {
+    if (!(error instanceof ReplacedFileError)) throw error;
+    return {
+      type: "text",
+      text: `[${label}: the original content was replaced because ${error.message}]`,
+    };
   }
-  return {
-    type: "file",
-    data: await conversation.readAttachment(attachment.file),
-    mediaType: modelMediaType(kind, attachment.mime),
-    filename: attachment.name,
-  };
 }
 
 function toMessages(entry: MessageEntry, parts: Part[]): ModelMessage[] {

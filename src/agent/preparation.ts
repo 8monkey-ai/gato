@@ -9,24 +9,10 @@ import {
 import type { Config } from "../config.ts";
 import type { Attachment, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
+import { isPreparedKind, type ModelFile } from "./model-file.ts";
 import type { Prompts } from "./prompts.ts";
 
 export class PreparationError extends Error {}
-
-type PreparedKind = keyof Config["models"]["preparation"];
-
-const defaultMediaTypes: Record<PreparedKind, string> = {
-  image: "image/jpeg",
-  document: "application/pdf",
-  audio: "audio/ogg",
-};
-
-export const isPreparedKind = (kind: string): kind is PreparedKind =>
-  kind in defaultMediaTypes;
-
-// The model provider finds the format from the type without parameters such as "; codecs=opus".
-export const modelMediaType = (kind: PreparedKind, mime: string | undefined) =>
-  mime?.split(";")[0]?.trim().toLowerCase() || defaultMediaTypes[kind];
 
 export function createPreparer(deps: {
   models: Config["models"]["preparation"];
@@ -39,29 +25,23 @@ export function createPreparer(deps: {
   return async (
     entry: MessageEntry,
     attachment: Attachment,
-    file: string,
+    file: () => Promise<ModelFile>,
   ): Promise<string | undefined> => {
     const kind = attachment.kind;
     const modelId = isPreparedKind(kind) ? deps.models[kind] : undefined;
     if (!modelId || !isPreparedKind(kind)) return undefined;
     if (attachment.prepared) return attachment.prepared.text;
-    const data = await deps.conversation.readAttachment(file);
     const text = (
       kind === "audio"
         ? await transcribeAudio(
             deps.transcriptionModel(modelId),
-            data,
+            (await file()).data,
             deps.signal,
           )
         : await prepareWithChatModel(
             deps.model(modelId),
             deps.prompts[`prepare-${kind}`],
-            {
-              type: "file",
-              data,
-              mediaType: modelMediaType(kind, attachment.mime),
-              filename: attachment.name,
-            },
+            await file(),
             deps.signal,
           )
     ).trim();
