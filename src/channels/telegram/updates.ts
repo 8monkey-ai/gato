@@ -76,7 +76,7 @@ function fileOf(message: Message): Attachment | undefined {
 }
 
 function kindOfMime(mime = ""): Attachment["kind"] {
-  const top = mime.split("/")[0];
+  const top = mime.split("/")[0]?.toLowerCase();
   return top === "image" || top === "audio" || top === "video"
     ? top
     : "document";
