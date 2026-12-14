@@ -61,8 +61,9 @@ async function sendTelegramImage(
     caption: "Look",
     document: { file_id: "image-1", file_unique_id: "i1", ...document },
   });
-  await waitUntil(() => world.telegram.sent.length);
-  return readChat(world.dataDir, world.telegram.connectionId, "42");
+  const chat = () => readChat(world.dataDir, world.telegram.connectionId, "42");
+  await waitUntil(async () => (await chat()).some((e) => e.tag === "turn"));
+  return chat();
 }
 
 async function sendRespondioImage(
