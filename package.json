@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun src/main.ts",
     "check": "bun fmt --check && bun lint && bun test",
-    "build": "bun build src/main.ts --compile --minify --sourcemap --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/gato"
+    "build": "bun build src/main.ts src/agent/heic-worker.ts --compile --minify --sourcemap --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/gato"
   },
   "peerDependencies": {
     "typescript": "^7"

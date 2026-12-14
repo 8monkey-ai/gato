@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { readChat, waitUntil } from "./support/app.ts";
+import { minutesAgo, readChat, waitUntil, writeChat } from "./support/app.ts";
 import {
   contentText,
   isPreparationCall,
@@ -68,7 +68,7 @@ async function sendTelegramImage(
 
 async function sendRespondioImage(
   bytes: Uint8Array,
-  attachment: { fileName: string; mime?: string },
+  attachment: { type: string; fileName: string; mime?: string },
 ) {
   world = await createWorld();
   world.respondio.files.set("image", bytes);
@@ -80,11 +80,7 @@ async function sendRespondioImage(
     messageEvent({
       contact: 5,
       traffic: "incoming",
-      attachment: {
-        type: "image",
-        url: world.respondio.fileUrl("image"),
-        ...attachment,
-      },
+      attachment: { url: world.respondio.fileUrl("image"), ...attachment },
     }),
     world.respondio.signingKey,
   );
@@ -143,33 +139,60 @@ test.each([
 );
 
 test.each([
-  ["application/octet-stream", "IMG_0001.HEIC"],
-  [undefined, "IMG_0001.heic"],
+  ["a respond.io image", "IMG_0001.HEIC", "application/octet-stream", "image"],
+  ["a respond.io file", "IMG_0001.HEIC", "image/heic", "file"],
+  ["a respond.io file", "IMG_0001.heic", "application/octet-stream", "file"],
 ])(
-  "§3 an image with the type %s and the name %s is converted by its file name extension",
-  async (mime, fileName) => {
-    await sendRespondioImage(heic, { fileName, ...(mime ? { mime } : {}) });
+  "§3 %s named %s with the type %s goes to the model as WEBP",
+  async (_, fileName, mime, type) => {
+    await sendRespondioImage(heic, { type, fileName, mime });
 
     expect(await images(world.llm.mainRequests()[0]!)).toMatchObject([asWebp]);
   },
 );
 
-test.each([
-  ["application/octet-stream", "photo.JPG", "image/jpeg"],
-  [undefined, "photo.png", "image/png"],
-])(
-  "§3 an image with the type %s and the name %s is not converted",
-  async (mime, fileName, type) => {
-    await sendRespondioImage(notAnImage, {
-      fileName,
-      ...(mime ? { mime } : {}),
-    });
+test("§3 a Telegram document named IMG_0001.HEIC with the type application/octet-stream goes to the model as WEBP", async () => {
+  await sendTelegramImage(heic, {
+    mime_type: "application/octet-stream",
+    file_name: "IMG_0001.HEIC",
+  });
 
-    expect(await images(world.llm.mainRequests()[0]!)).toMatchObject([
-      { type, bytes: [1, 2, 3] },
-    ]);
-  },
-);
+  expect(await images(world.llm.mainRequests()[0]!)).toMatchObject([asWebp]);
+});
+
+test("§3 an image with the type application/octet-stream and the name photo.JPG is not converted", async () => {
+  await sendRespondioImage(notAnImage, {
+    type: "image",
+    fileName: "photo.JPG",
+    mime: "application/octet-stream",
+  });
+
+  expect(await images(world.llm.mainRequests()[0]!)).toMatchObject([
+    { type: "image/jpeg", bytes: [1, 2, 3] },
+  ]);
+});
+
+test("§3 migrated images with no type and no name get their format from the extension of the stored file", async () => {
+  world = await createWorld();
+  const folder = join(world.dataDir, world.telegram.connectionId, "42");
+  await writeChat(
+    world.dataDir,
+    world.telegram.connectionId,
+    "42",
+    `[${minutesAgo(60)}] customer {"ref":"old-1","attachments":[{"kind":"image","source":"x","file":"attachments/x-photo.heic"},{"kind":"image","source":"y","file":"attachments/y-scan.png"}]}\n  Old photos\n`,
+  );
+  await Bun.write(join(folder, "attachments", "x-photo.heic"), heic);
+  await Bun.write(join(folder, "attachments", "y-scan.png"), notAnImage);
+  world.llm.respond(() => ({ text: "Nice." }));
+  await world.start();
+  world.telegram.push(42, { text: "Hi" });
+  await waitUntil(() => world.telegram.sent.length);
+
+  expect(await images(world.llm.mainRequests()[0]!)).toMatchObject([
+    asWebp,
+    { type: "image/png", bytes: [1, 2, 3] },
+  ]);
+});
 
 test.each([
   ["no", {}],

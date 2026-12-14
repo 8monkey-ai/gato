@@ -41,7 +41,7 @@ test("keeps the caption with the largest photo", () => {
   });
 });
 
-test("classifies voice notes, PDF documents, and unsupported content", () => {
+test("classifies voice notes, PDF documents, images sent as documents, and unsupported content", () => {
   const voice = {
     file_id: "v",
     file_unique_id: "v",
@@ -55,7 +55,13 @@ test("classifies voice notes, PDF documents, and unsupported content", () => {
     file_name: "a.pdf",
   };
   const location = { latitude: 1, longitude: 2 };
-  const kinds = [{ voice }, { document: pdf }, { location }].map(
+  const photo = { ...pdf, mime_type: "IMAGE/HEIC", file_name: "a.heic" };
+  const kinds = [
+    { voice },
+    { document: pdf },
+    { document: photo },
+    { location },
+  ].map(
     (extra) =>
       toIncoming({ update_id: 3, message: { ...base, ...extra } } as Update)
         ?.attachments[0],
@@ -63,6 +69,7 @@ test("classifies voice notes, PDF documents, and unsupported content", () => {
   expect(kinds).toEqual([
     { kind: "audio", source: "v", mime: "audio/ogg" },
     { kind: "document", source: "d", mime: "application/pdf", name: "a.pdf" },
+    { kind: "image", source: "d", mime: "IMAGE/HEIC", name: "a.heic" },
     { kind: "other", source: "", name: "location" },
   ]);
 });

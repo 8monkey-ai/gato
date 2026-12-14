@@ -48,9 +48,9 @@ function routes(state: State) {
   return {
     "/files/:name": (request: Bun.BunRequest<"/files/:name">) => {
       const bytes = state.files.get(request.params.name);
-      // A stream body has no content type, so the harness gets the type only from the webhook or the file name.
+      const headers = { "content-type": "image/png" };
       return bytes
-        ? new Response(new Blob([bytes]).stream())
+        ? new Response(bytes, { headers })
         : new Response("gone", { status: 404 });
     },
     "/v2/contact/:id": (request: Request) => {

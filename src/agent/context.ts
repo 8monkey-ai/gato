@@ -3,6 +3,7 @@ import type { FilePart, ModelMessage, TextPart } from "ai";
 import type { Connection } from "../channels/channel.ts";
 import { ensureFiles } from "../conversation/files.ts";
 import { isVisible } from "../conversation/history.ts";
+import { log } from "../log.ts";
 import type { Attachment, Entry, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
 import { isPreparedKind, modelFile, ReplacedFileError } from "./model-file.ts";
@@ -99,6 +100,12 @@ async function attachmentPart(
     };
   } catch (error) {
     if (!(error instanceof ReplacedFileError)) throw error;
+    log.info("attachment.replaced", {
+      connection: conversation.connection,
+      contact: conversation.contact,
+      reason: error.message,
+      error: error.cause,
+    });
     return {
       type: "text",
       text: `[${label}: the original content was replaced because ${error.message}]`,

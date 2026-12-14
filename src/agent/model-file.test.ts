@@ -4,10 +4,11 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 
 import { modelFile, ReplacedFileError } from "./model-file.ts";
 
+const png = Uint8Array.fromBase64(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNoKsz4DwAFLwJbloIdDAAAAABJRU5ErkJggg==",
+);
+
 test("converts an image in a format other than HEIC to WEBP", async () => {
-  const png = Uint8Array.fromBase64(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNoKsz4DwAFLwJbloIdDAAAAABJRU5ErkJggg==",
-  );
   const file = await modelFile(
     "image",
     { kind: "image", source: "", mime: "image/bmp" },
@@ -18,6 +19,18 @@ test("converts an image in a format other than HEIC to WEBP", async () => {
     format: "webp",
     width: 1,
     height: 1,
+  });
+});
+
+test("makes an image smaller when a side is longer than WEBP permits", async () => {
+  const wide = await new Bun.Image(png).resize(17000, 10).png().bytes();
+  const file = await modelFile(
+    "image",
+    { kind: "image", source: "", mime: "image/bmp" },
+    wide,
+  );
+  expect(await new Bun.Image(file.data).metadata()).toMatchObject({
+    width: 16383,
   });
 });
 
