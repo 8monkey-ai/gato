@@ -25,6 +25,7 @@ function createState(token: string) {
     sent: [] as Sent[],
     actions: [] as { chat_id: string; at: number }[],
     files: new Map<string, Uint8Array>(),
+    fileDelayMs: 0,
     failures: [] as Failure[],
     nextUpdate: 1,
     nextMessage: 1000,
@@ -100,6 +101,7 @@ async function handle(state: State, request: Request) {
   const url = new URL(request.url);
   const file = /^\/file\/bot[^/]+\/files\/(.+)$/.exec(url.pathname)?.[1];
   if (file) {
+    await Bun.sleep(state.fileDelayMs);
     const bytes = state.files.get(decodeURIComponent(file));
     return bytes
       ? new Response(bytes)
@@ -126,6 +128,9 @@ export function startFakeTelegram(token = "111:TEST-TOKEN") {
     sent: state.sent,
     actions: state.actions,
     files: state.files,
+    delayFiles(ms: number) {
+      state.fileDelayMs = ms;
+    },
     failNext(method: string, status: number, after = 0) {
       state.failures.push({ method, status, after });
     },

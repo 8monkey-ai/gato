@@ -77,7 +77,7 @@ test("§6 text longer than the platform limit is split without losing content", 
   expect(sentTexts().join(" ")).toBe(long);
 });
 
-test("§6 the first message waits its typing time from the turn start, with a typing indicator", async () => {
+test("§6 the first message waits its typing time from the customer message, with a typing indicator", async () => {
   const pushedAt = await reply("one two three four five\n\nsix", {
     DELIVERY_PACING: "typing",
     DELIVERY_TYPING_SECONDS_PER_WORD: "0.2",
@@ -97,6 +97,25 @@ test("§6 generation time counts toward the typing time", async () => {
   );
   await waitUntil(() => world.telegram.sent.length, 4000);
   expect(world.telegram.sent[0]!.at - pushedAt).toBeLessThan(1900);
+});
+
+test("§6 attachment download time counts toward the typing time", async () => {
+  world = await createWorld();
+  world.llm.respond(() => ({ text: "one two three four five" }));
+  await world.start({
+    DELIVERY_PACING: "typing",
+    DELIVERY_TYPING_SECONDS_PER_WORD: "0.2",
+  });
+  world.telegram.files.set("photo-1", new Uint8Array([1, 2, 3]));
+  world.telegram.delayFiles(1500);
+  const pushedAt = Date.now();
+  world.telegram.push(42, {
+    photo: [{ file_id: "photo-1", file_unique_id: "p1", width: 9, height: 9 }],
+  });
+  await waitUntil(() => world.telegram.sent.length, 5000);
+  const waited = world.telegram.sent[0]!.at - pushedAt;
+  expect(waited).toBeGreaterThanOrEqual(1500);
+  expect(waited).toBeLessThan(2300);
 });
 
 test("§6 invalid delivery settings are rejected with an explanation", async () => {

@@ -179,7 +179,7 @@ Delivery is configurable without application changes. The customer-service defau
 | Pacing            | Typing-style pacing                                     | No added delay                        |
 | Typing-style pace | Approximately one second per word                       | Another configured pace               |
 
-Typing-style pacing applies to every message of a turn, including the first. A message waits for its typing time: its word count at the configured pace. The wait for the first message starts when the turn starts, and the wait for a later message starts when the previous message was sent. Time spent generating the message counts toward its wait, so a message whose generation took longer than its typing time is sent at once.
+Typing-style pacing applies to every message of a turn, including the first. A message waits for its typing time: its word count at the configured pace. The wait for the first message of a reply starts when the latest customer message arrives. The wait for the first message of a nudge starts when the harness starts the nudge. The wait for a later message starts when the previous message was sent. Time spent before the message is ready counts toward its wait, for example attachment downloads and generation. So a message that took longer than its typing time to be ready is sent at once.
 
 Each part is sent as soon as it is complete. Delivery never waits for the full answer. Parts keep their original punctuation.
 

@@ -109,7 +109,7 @@ async function attempt(
       .catch((error: unknown) => {
         log.warn("nudge.note_failed", { ...where, error });
       });
-    deps.service.requestTurn(conversation, connection, "nudge");
+    deps.service.requestTurn(conversation, connection, "nudge", Date.now());
   } catch (error) {
     log.error("nudge.failed", { ...where, error });
   }

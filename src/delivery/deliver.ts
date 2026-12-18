@@ -15,7 +15,7 @@ type Options = {
   connection: Connection;
   turn: string;
   msPerWord: number;
-  startedAt: number;
+  pacingFrom: number;
   signal: AbortSignal;
 };
 
@@ -23,7 +23,7 @@ type SendOutcome = "sent" | "failed" | "uncertain";
 
 export function createDelivery(options: Options) {
   let chain = Promise.resolve();
-  let lastSentAt = options.startedAt;
+  let lastSentAt = options.pacingFrom;
   let delivered = 0;
   let stopped: Exclude<SendOutcome, "sent"> | undefined;
 

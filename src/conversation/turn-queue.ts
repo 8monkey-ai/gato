@@ -7,11 +7,12 @@ export type RunTurn = (
   conversation: Conversation,
   connection: Connection,
   trigger: Trigger,
+  pacingFrom: number,
   interruption: AbortSignal,
 ) => Promise<void>;
 
 type State = {
-  wanted?: Trigger;
+  wanted?: { trigger: Trigger; pacingFrom: number };
   controller?: AbortController;
   running?: Promise<void>;
 };
@@ -26,11 +27,13 @@ export function createTurnQueue(runTurn: RunTurn) {
     conversation: Conversation,
     connection: Connection,
     trigger: Trigger,
+    pacingFrom: number,
   ) => {
     const state = states.get(conversation.id) ?? {};
     const busy = state.running || state.wanted;
     if (control.stopping || (trigger === "nudge" && busy)) return;
-    if (trigger === "customer" || !state.wanted) state.wanted = trigger;
+    if (trigger === "customer" || !state.wanted)
+      state.wanted = { trigger, pacingFrom };
     states.set(conversation.id, state);
     state.running ??= drain(runTurn, conversation, connection, state, control);
   };
@@ -62,13 +65,14 @@ async function drain(
   control: Queue,
 ) {
   while (state.wanted && !control.stopping) {
-    const trigger = state.wanted;
+    const { trigger, pacingFrom } = state.wanted;
     state.wanted = undefined;
     state.controller = new AbortController();
     await runTurn(
       conversation,
       connection,
       trigger,
+      pacingFrom,
       state.controller.signal,
     ).catch((error: unknown) => {
       const where = {
