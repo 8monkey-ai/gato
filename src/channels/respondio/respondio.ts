@@ -126,7 +126,7 @@ async function download(url: string) {
   if (!response.ok)
     throw new Error(`Download failed with HTTP ${response.status}`);
   return {
-    bytes: await response.bytes(),
+    content: response.body ?? new ReadableStream(),
     mime: response.headers.get("content-type") ?? undefined,
   };
 }

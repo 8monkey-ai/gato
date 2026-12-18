@@ -1,4 +1,4 @@
-import { open, readdir, stat, unlink } from "node:fs/promises";
+import { open, readdir, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import pLimit from "p-limit";
@@ -129,9 +129,18 @@ export class Conversation {
     }
   }
 
-  async writeAttachment(bytes: Uint8Array, name: string): Promise<string> {
+  async writeAttachment(
+    content: ReadableStream<Uint8Array>,
+    name: string,
+  ): Promise<string> {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
-    await Bun.write(join(this.dir, file), bytes);
+    const path = join(this.dir, file);
+    try {
+      await Bun.write(path, content);
+    } catch (error) {
+      await rm(path, { force: true });
+      throw error;
+    }
     return file;
   }
 

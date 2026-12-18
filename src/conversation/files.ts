@@ -38,9 +38,9 @@ async function retrieve(
 ) {
   let fields: Partial<Attachment>;
   try {
-    const { bytes, mime } = await connection.download(attachment.source);
+    const { content, mime } = await connection.download(attachment.source);
     const file = await conversation.writeAttachment(
-      bytes,
+      content,
       attachment.name ?? attachment.kind,
     );
     fields = { file, mime: attachment.mime ?? mime };

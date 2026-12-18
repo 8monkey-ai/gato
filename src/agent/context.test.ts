@@ -14,7 +14,7 @@ async function pdfChat(prepared?: { model: string; text: string }) {
   const root = await mkdtemp(join(tmpdir(), "gato-context-"));
   const conversation = (await ConversationStore.open(root)).get("c", "1");
   const file = await conversation.writeAttachment(
-    new Uint8Array([1, 2, 3]),
+    new Blob([new Uint8Array([1, 2, 3])]).stream(),
     "payslip.pdf",
   );
   const entry: MessageEntry = {
