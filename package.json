@@ -25,6 +25,7 @@
     "@respond-io/typescript-sdk": "^1.4.0",
     "ai": "^7.0.163",
     "grammy": "^1.46.0",
+    "p-limit": "^7.3.3",
     "zod": "^4.6.7"
   },
   "version": "0.3.0"

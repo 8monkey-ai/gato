@@ -2,6 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+  byTime,
   type Entry,
   parseChat,
   serializeChat,
@@ -25,8 +26,6 @@ function parse(file: string, content = "") {
   const month = /^history\/(.+)\.txt$/.exec(file)?.[1];
   return parseChat(content, month ? `${month}-01T00:00:00.000Z` : "").entries;
 }
-
-const byTime = (a: Entry, b: Entry) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 // Skipping copies keeps an entry once when a save stopped between the history write and the chat.txt write.
 function merge(first: readonly Entry[], second: readonly Entry[]) {

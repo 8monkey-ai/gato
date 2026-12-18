@@ -1,10 +1,19 @@
-import { mkdir, opendir, stat, unlink } from "node:fs/promises";
+import { open, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
+import pLimit from "p-limit";
+
 import { log } from "../log.ts";
-import type { Attachment, Entry, MessageEntry } from "./chat-file.ts";
+import {
+  type Attachment,
+  byTime,
+  type Entry,
+  fromLatestHeader,
+  type MessageEntry,
+  parseChat,
+} from "./chat-file.ts";
 import { openPartitions } from "./partitions.ts";
-import { writeAtomic } from "./text-file.ts";
+import { readText, writeAtomic } from "./text-file.ts";
 
 export type Summary = { at: string; text: string };
 
@@ -53,6 +62,19 @@ export class Conversation {
     return this.lock(({ entries, damaged }) => ({ entries, damaged }), since);
   }
 
+  // Activity before the latest customer message cannot make a chat due, so a nudge check reads only the rest.
+  // This read takes no lock and writes nothing, because the locked read checks the whole chat again before a nudge.
+  async readFromLatestCustomerMessage(): Promise<Chat> {
+    const tail = await readFromLatestHeader(
+      join(this.dir, "chat.txt"),
+      "customer",
+    );
+    const parsed = parseChat(tail);
+    return parsed.damaged
+      ? this.read()
+      : { entries: parsed.entries.sort(byTime), damaged: false };
+  }
+
   updateAttachment(
     message: MessageEntry,
     attachment: Attachment,
@@ -80,10 +102,7 @@ export class Conversation {
     const { entries } = record;
     const damaged = entries.filter((e) => e.kind === "damaged").length;
     this.#report(damaged);
-    const save = async () => {
-      await mkdir(join(this.dir, "attachments"), { recursive: true });
-      await record.save(entries);
-    };
+    const save = () => record.save(entries);
     if (markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
@@ -112,7 +131,6 @@ export class Conversation {
 
   async writeAttachment(bytes: Uint8Array, name: string): Promise<string> {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
-    await mkdir(join(this.dir, "attachments"), { recursive: true });
     await Bun.write(join(this.dir, file), bytes);
     return file;
   }
@@ -125,12 +143,11 @@ export class Conversation {
   }
 
   async readSummary(): Promise<Summary | undefined> {
-    const file = Bun.file(join(this.dir, "summary.txt"));
-    return (await file.exists()) ? parseSummary(await file.text()) : undefined;
+    const content = await readText(join(this.dir, "summary.txt"));
+    return content === undefined ? undefined : parseSummary(content);
   }
 
   async saveSummary(summary: Summary) {
-    await mkdir(this.dir, { recursive: true });
     await writeAtomic(
       join(this.dir, "summary.txt"),
       `Summarized at: ${summary.at}\n\n${summary.text}\n`,
@@ -173,16 +190,19 @@ export class ConversationStore {
   // chat.txt holds the latest entries, and a save that changes it renews it, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
-    const changed: Conversation[] = [];
-    for await (const item of await opendir(dir).catch(() => [])) {
-      if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      const modified = await stat(join(dir, item.name, "chat.txt")).then(
+    const contacts = (
+      await readdir(dir, { withFileTypes: true }).catch(() => [])
+    )
+      .filter((item) => item.isDirectory() && safeId.test(item.name))
+      .map((item) => item.name);
+    const changed = await pLimit(32).map(contacts, async (contact) => {
+      const modified = await stat(join(dir, contact, "chat.txt")).then(
         (s) => s.mtimeMs,
         () => 0,
       );
-      if (modified >= time) changed.push(this.get(connection, item.name));
-    }
-    return changed;
+      return modified >= time ? [this.get(connection, contact)] : [];
+    });
+    return changed.flat();
   }
 }
 
@@ -199,6 +219,29 @@ function markInterruptedSends(entries: Entry[], conversation: string) {
     });
   }
   return interrupted.length > 0;
+}
+
+// Reads back from the end in growing steps, so the cost follows the length of the tail and not of the file.
+// The open handle keeps the file that it opened, so an atomic save during the read cannot mix two versions.
+async function readFromLatestHeader(path: string, tag: string) {
+  const handle = await open(path);
+  try {
+    const { size } = await handle.stat();
+    for (let length = 65_536; ; length *= 2) {
+      const start = Math.max(0, size - length);
+      const { buffer, bytesRead } = await handle.read(
+        Buffer.alloc(size - start),
+        0,
+        size - start,
+        start,
+      );
+      const text = (start ? "" : "\n") + buffer.toString("utf8", 0, bytesRead);
+      const tail = fromLatestHeader(text, tag);
+      if (tail !== undefined || !start) return tail ?? text;
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
 function parseSummary(content: string): Summary | undefined {

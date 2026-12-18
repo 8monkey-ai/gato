@@ -93,6 +93,18 @@ export function serializeEntry(entry: Entry): string {
   );
 }
 
+// The content can start inside a line, so only a header after a line break counts.
+export function fromLatestHeader(content: string, tag: string) {
+  const heads = content.matchAll(
+    new RegExp(`\\n(?=\\[[^\\]\\n]*\\] ${tag}(?: |\\n|$))`, "g"),
+  );
+  const last = [...heads].at(-1);
+  return last && content.slice(last.index + 1);
+}
+
+export const byTime = (a: Entry, b: Entry) =>
+  a.at < b.at ? -1 : a.at > b.at ? 1 : 0;
+
 // A damaged block before the first readable entry takes the time `start`.
 export function parseChat(
   content: string,
