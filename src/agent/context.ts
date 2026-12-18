@@ -1,4 +1,5 @@
 import type { FilePart, ModelMessage, TextPart } from "ai";
+import pLimit from "p-limit";
 
 import type { Connection } from "../channels/channel.ts";
 import { ensureFiles } from "../conversation/files.ts";
@@ -34,7 +35,7 @@ export async function buildContext(
   prepare: Preparer,
   summary: string | undefined,
 ): Promise<ModelMessage[]> {
-  const messages: ModelMessage[] = summary
+  const notes: ModelMessage[] = summary
     ? [
         {
           role: "assistant",
@@ -42,13 +43,22 @@ export async function buildContext(
         },
       ]
     : [];
-  for (const entry of entries.filter(isVisible)) {
-    if (entry.role !== "agent")
-      await ensureFiles(conversation, connection, entry);
-    const parts = await messageParts(conversation, entry, prepare);
-    messages.push(...toMessages(entry, parts));
-  }
-  return messages;
+  // The limit bounds channel downloads when the history has many files that were never retrieved.
+  const limit = pLimit(8);
+  const history = await limit
+    .map(entries.filter(isVisible), async (entry) => {
+      if (entry.role !== "agent")
+        await ensureFiles(conversation, connection, entry);
+      return toMessages(
+        entry,
+        await messageParts(conversation, entry, prepare),
+      );
+    })
+    .catch((error: unknown) => {
+      limit.clearQueue();
+      throw error;
+    });
+  return [...notes, ...history.flat()];
 }
 
 async function messageParts(
@@ -56,20 +66,21 @@ async function messageParts(
   entry: MessageEntry,
   prepare: Preparer,
 ) {
-  const parts: Part[] = [];
   const text = attribution[entry.role] + (entry.text ?? "");
-  if (text.trim()) parts.push({ type: "text", text });
-  for (const attachment of entry.attachments ?? []) {
-    parts.push(
-      entry.role === "agent"
-        ? {
-            type: "text",
-            text: `[${attachment.kind} sent: ${attachment.source}]`,
-          }
-        : await attachmentPart(conversation, entry, attachment, prepare),
-    );
-  }
-  return parts;
+  const attachments = entry.attachments ?? [];
+  const attachmentParts =
+    entry.role === "agent"
+      ? attachments.map((attachment): Part => ({
+          type: "text",
+          text: `[${attachment.kind} sent: ${attachment.source}]`,
+        }))
+      : await Promise.all(
+          attachments.map((attachment) =>
+            attachmentPart(conversation, entry, attachment, prepare),
+          ),
+        );
+  const parts: Part[] = text.trim() ? [{ type: "text", text }] : [];
+  return [...parts, ...attachmentParts];
 }
 
 async function attachmentPart(
