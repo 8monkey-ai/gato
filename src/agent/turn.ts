@@ -60,14 +60,15 @@ export function createTurnRunner(deps: AgentDeps) {
   };
 }
 
-// The local reads need no model call, so they run while the channel answers who owns the chat.
+// Prompts and skills load while the channel answers who owns the chat.
+// The chat itself is read only after that, so a chat that a human owns reads no history file.
 async function ownedInputs(
   deps: AgentDeps,
   conversation: Conversation,
   connection: Connection,
   where: Record<string, string>,
 ) {
-  const inputs = loadInputs(deps.config, conversation);
+  const inputs = loadInputs(deps.config);
   const [owned] = await Promise.all([
     isAgentOwned(connection, conversation.contact, where),
     // A failed read fails the turn only when the agent owns the chat.

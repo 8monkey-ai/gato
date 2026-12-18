@@ -45,36 +45,26 @@ export type Turn = {
   delivery: ReturnType<typeof createDelivery>;
 };
 
-type Inputs = Awaited<ReturnType<typeof loadInputs>>;
-
-export async function loadInputs(config: Config, conversation: Conversation) {
-  const now = new Date();
-  const [loaded, instructions, { entries }] = await Promise.all([
+export async function loadInputs(config: Config) {
+  const [loaded, instructions] = await Promise.all([
     loadPrompts(config.promptsDir),
     loadInstructions(config.skillsDir, config.country),
-    // The summary source is also the latest month.
-    conversation.read(
-      config.recentHistoryOnly
-        ? latestMonthStart(now, config.timezone)
-        : new Date(0),
-    ),
   ]);
-  return { ...loaded, instructions, entries, now };
+  return { ...loaded, instructions };
 }
 
 export async function generate(
   deps: AgentDeps,
   turn: Turn,
-  loading: Promise<Inputs>,
+  loading: ReturnType<typeof loadInputs>,
 ): Promise<boolean> {
   const { config } = deps;
   const { conversation, connection, budget } = turn;
-  const inputs = await loading;
-  const { prompts, problems, instructions } = inputs;
+  const { prompts, problems, instructions } = await loading;
   reportProblems("prompts.problems", problems);
   reportProblems("skills.problems", instructions.problems);
   const [messages, tools] = await Promise.allSettled([
-    turnMessages(config, inputs, turn),
+    turnMessages(config, prompts, turn),
     openTools({
       instructions,
       prompts,
@@ -107,12 +97,15 @@ export async function generate(
   }
 }
 
-async function turnMessages(
-  config: Config,
-  { prompts, entries, now }: Inputs,
-  turn: Turn,
-) {
+async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
   const { conversation, connection, budget } = turn;
+  const now = new Date();
+  // The summary source is also the latest month.
+  const { entries } = await conversation.read(
+    config.recentHistoryOnly
+      ? latestMonthStart(now, config.timezone)
+      : new Date(0),
+  );
   const prepare = createPreparer({
     models: config.models.preparation,
     prompts,
