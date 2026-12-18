@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { utimes } from "node:fs/promises";
+import { mkdir, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -147,15 +147,25 @@ test("§8 a chat whose latest activity is older than the longest milestone gets 
   expect(app.logs.map((l) => l.event)).not.toContain("record.damaged");
 });
 
+test("§8 a long chat is due from the activity after its latest real customer message", async () => {
+  const earlier = `[${minutesAgo(90)}] customer {"ref":"c0"}\n  Hello\n\n[${minutesAgo(89)}] agent {"delivery":"sent"}\n  Hi.\n`;
+  const longReply = `[${minutesAgo(30)}] agent {"delivery":"sent"}\n  ${"Beans. ".repeat(30_000)}\n`;
+  const latest = `[${minutesAgo(36)}] customer {"ref":"c1"}\n  Can I order beans?\n`;
+  await startWith({ "35": `${earlier}\n${latest}\n${longReply}` });
+  await waitUntil(() => world.telegram.sent.length, 3000);
+
+  expect(world.telegram.sent.map((s) => [s.chat_id, s.text])).toEqual([
+    ["35", "Still interested?"],
+  ]);
+});
+
 test("§8 a chat that cannot be read does not stop the nudges of other chats", async () => {
-  // The read must write the interrupted send back, and a file in place of the attachments folder makes that write fail.
-  const interrupted = `${stalled(36, 30)}\n[${minutesAgo(29)}] agent {"delivery":"sending"}\n  Hello?\n`;
   const app = await startWith(
-    { "1": interrupted, "2": stalled(36, 30) },
+    { "2": stalled(36, 30) },
     {},
     "telegram",
     async (folder) => {
-      await Bun.write(join(folder, "1", "attachments"), "");
+      await mkdir(join(folder, "1", "chat.txt"), { recursive: true });
     },
   );
   await waitUntil(() => world.telegram.sent.length, 3000);

@@ -91,27 +91,22 @@ async function attachmentPart(
       type: "text",
       text: `[${label}: the file could not be retrieved]`,
     };
-  if (
-    modelMediaType(kind, attachment.mime) === "application/pdf" &&
-    isPasswordProtected(await conversation.readAttachment(attachment.file))
-  )
+  const preparedPart = (text: string): Part => ({
+    type: "text",
+    text: `[${label} attached. ${preparedAs[kind]}: ${text}]`,
+  });
+  const saved = prepare.saved(attachment);
+  if (saved !== undefined) return preparedPart(saved);
+  const data = await conversation.readAttachment(attachment.file);
+  const mediaType = modelMediaType(kind, attachment.mime);
+  if (mediaType === "application/pdf" && isPasswordProtected(data))
     return {
       type: "text",
       text: `[${label}: the original content was replaced because the PDF is password-protected]`,
     };
-  const prepared = await prepare(entry, attachment, attachment.file);
-  if (prepared !== undefined) {
-    return {
-      type: "text",
-      text: `[${label} attached. ${preparedAs[kind]}: ${prepared}]`,
-    };
-  }
-  return {
-    type: "file",
-    data: await conversation.readAttachment(attachment.file),
-    mediaType: modelMediaType(kind, attachment.mime),
-    filename: attachment.name,
-  };
+  const prepared = await prepare.prepare(entry, attachment, data);
+  if (prepared !== undefined) return preparedPart(prepared);
+  return { type: "file", data, mediaType, filename: attachment.name };
 }
 
 function toMessages(entry: MessageEntry, parts: Part[]): ModelMessage[] {
