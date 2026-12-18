@@ -28,6 +28,8 @@ export const isPreparedKind = (kind: string): kind is PreparedKind =>
 export const modelMediaType = (kind: PreparedKind, mime: string | undefined) =>
   mime?.split(";")[0]?.trim().toLowerCase() || defaultMediaTypes[kind];
 
+type ModelFile = { data: Uint8Array; mediaType: string };
+
 type Deps = {
   models: Config["models"]["preparation"];
   prompts: Prompts;
@@ -43,13 +45,13 @@ export function createPreparer(deps: Deps) {
   const prepare = async (
     entry: MessageEntry,
     attachment: Attachment,
-    data: Uint8Array,
+    file: ModelFile,
   ): Promise<string | undefined> => {
     const kind = attachment.kind;
     const modelId = modelFor(kind);
     if (!modelId || !isPreparedKind(kind)) return undefined;
     const text = (
-      await modelText(deps, modelId, kind, attachment, data)
+      await modelText(deps, modelId, kind, attachment, file)
     ).trim();
     if (!text)
       throw new PreparationError(
@@ -72,19 +74,14 @@ function modelText(
   modelId: string,
   kind: PreparedKind,
   attachment: Attachment,
-  data: Uint8Array,
+  file: ModelFile,
 ) {
   return kind === "audio"
-    ? transcribeAudio(deps.transcriptionModel(modelId), data, deps.signal)
+    ? transcribeAudio(deps.transcriptionModel(modelId), file.data, deps.signal)
     : prepareWithChatModel(
         deps.model(modelId),
         deps.prompts[`prepare-${kind}`],
-        {
-          type: "file",
-          data,
-          mediaType: modelMediaType(kind, attachment.mime),
-          filename: attachment.name,
-        },
+        { type: "file", ...file, filename: attachment.name },
         deps.signal,
       );
 }

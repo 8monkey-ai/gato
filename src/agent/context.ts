@@ -5,6 +5,7 @@ import { ensureFiles } from "../conversation/files.ts";
 import { isVisible } from "../conversation/history.ts";
 import type { Attachment, Entry, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
+import { modelImage } from "./model-image.ts";
 import {
   isPreparedKind,
   modelMediaType,
@@ -99,14 +100,16 @@ async function attachmentPart(
   if (saved !== undefined) return preparedPart(saved);
   const data = await conversation.readAttachment(attachment.file);
   const mediaType = modelMediaType(kind, attachment.mime);
-  if (mediaType === "application/pdf" && isPasswordProtected(data))
+  const file =
+    kind === "image" ? await modelImage(data, mediaType) : { data, mediaType };
+  if (file.mediaType === "application/pdf" && isPasswordProtected(file.data))
     return {
       type: "text",
       text: `[${label}: the original content was replaced because the PDF is password-protected]`,
     };
-  const prepared = await prepare.prepare(entry, attachment, data);
+  const prepared = await prepare.prepare(entry, attachment, file);
   if (prepared !== undefined) return preparedPart(prepared);
-  return { type: "file", data, mediaType, filename: attachment.name };
+  return { type: "file", ...file, filename: attachment.name };
 }
 
 function toMessages(entry: MessageEntry, parts: Part[]): ModelMessage[] {
