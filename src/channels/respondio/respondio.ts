@@ -95,7 +95,12 @@ async function handleNotification(
   settings: Settings,
   receive: ((message: Parameters<Receiver>[1]) => Promise<void>) | undefined,
 ): Promise<Response> {
-  const body = await request.text();
+  const body = await readBody(request.body, 1024 * 1024);
+  // A non-200 response counts toward the respond.io error limit, which can disable the webhooks of the workspace.
+  if (body === undefined) {
+    log.error("respondio.notification_too_large", { workspace: settings.name });
+    return new Response("OK");
+  }
   const signature = request.headers.get("x-webhook-signature") ?? "";
   if (!settings.signingKeys.some((key) => isSigned(body, signature, key))) {
     return new Response("Unauthorized", { status: 401 });
@@ -110,6 +115,22 @@ async function handleNotification(
   }
   if (parsed.kind === "message") await receive(parsed.message);
   return new Response("OK");
+}
+
+// The body is read before authentication, so it is never kept beyond the limit.
+async function readBody(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+) {
+  if (!body) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    if (size > limit) return undefined;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString();
 }
 
 function isSigned(body: string, signature: string, key: string) {
