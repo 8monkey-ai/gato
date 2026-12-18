@@ -4,13 +4,13 @@ Gato is a conversation harness. An agent and human operators serve the same cust
 
 ## Commands
 
-| Command         | What it does                                                                                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun install`   | Installs the dependencies.                                                                                                                                                              |
-| `bun start`     | Starts the harness. It reads environment variables.                                                                                                                                     |
-| `bun run build` | Compiles the harness and its prompts into the executable `dist/gato`. The executable does not read `.env` or `bunfig.toml`, because all configuration comes from environment variables. |
-| `bun check`     | Checks the format, lints, type-checks, and runs all tests.                                                                                                                              |
-| `bun test`      | Runs the unit tests and the end-to-end tests.                                                                                                                                           |
+| Command         | What it does                                                                                                                                                                                                                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun install`   | Installs the dependencies.                                                                                                                                                                                                                                                                                           |
+| `bun start`     | Starts the harness. It reads environment variables.                                                                                                                                                                                                                                                                  |
+| `bun run build` | Compiles the harness and its prompts ahead of time into the executable `dist/gato`, for the platform that runs the build. A type error stops the build. The executable reads `.env` and `bunfig.toml` from its working folder if they exist. A value in `.env` does not replace an environment variable that is set. |
+| `bun check`     | Checks the format, lints, type-checks, and runs all tests.                                                                                                                                                                                                                                                           |
+| `bun test`      | Runs the unit tests and the end-to-end tests.                                                                                                                                                                                                                                                                        |
 
 Run `bun check` before you report work done and before each commit.
 
@@ -143,11 +143,12 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 - Logs are JSON lines on standard output. They contain identifiers of connections, contacts, messages, and turns, but no message text. Configured secrets are replaced with `[secret]`.
 - The harness stops reading a respond.io notification body after 1 MiB, because it reads the body before it checks the signature. It logs `respondio.notification_too_large`, does not record the notification, and returns `200`. A non-`200` response counts toward the respond.io webhook error limit, and that limit can disable all webhooks of the workspace.
 - On `SIGTERM`, the harness stops new work. respond.io notifications get `503`, so that respond.io sends them again later. Running turns can finish until `SHUTDOWN_TIMEOUT_SECONDS`. Then they stop, and the record keeps what was sent.
-- `Dockerfile` compiles the harness and its prompts into one executable with bytecode, and runs it on `gcr.io/distroless/cc-debian12` as uid `1000`. The image has no shell and no Bun installation. Mount the data folder and the skills checkout.
+- `Dockerfile` compiles the harness and its prompts ahead of time into one executable of machine code, and runs it on `gcr.io/distroless/cc-debian12` as uid `1000`. The image has no shell and no Bun installation. Mount the data folder and the skills checkout. The publish workflow builds `linux/amd64` and `linux/arm64` each on a runner of that platform, and then pushes one multi-platform image.
 - To change the prompts without a new image, mount a folder with each file of `prompts/` and set `PROMPTS_DIR`. Each turn reads the files again and keeps them until it ends. A missing or empty file stops the startup or fails the turn. The log event `prompts.problems` names other files in the folder, but not hidden files and folders.
 
 ## Platform limits and decisions
 
+- The executable uses the ahead-of-time compiler of Bun (`bun compile`), which is experimental. The compiler cannot cross-compile, so each platform builds on its own machine. The executable has no JIT, and it refuses code from strings (`eval`, `new Function`), so zod validates with its own compiled code and does not generate code at run time.
 - Telegram bots cannot see messages that people send from other accounts. The Telegram record has the customer messages and the messages of the bot.
 - Telegram uses long polling (`getUpdates`), so the harness needs no public address for Telegram. A Telegram update is confirmed only after the harness saved it. A bot that has a webhook cannot use long polling.
 - Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in the chat folder, and the agent gets no handoff tool.
