@@ -144,7 +144,7 @@ test("§1 notifications without a valid signature are refused and not recorded",
   expect(await chatOf()).toEqual([]);
 });
 
-test("§1 notifications larger than 1 MiB are refused before authentication and not recorded", async () => {
+test("§1 notifications larger than 1 MiB are logged, acknowledged, and not recorded", async () => {
   world = await createWorld();
   const app = await world.start({}, "respondio");
   const response = await notify(
@@ -158,8 +158,11 @@ test("§1 notifications larger than 1 MiB are refused before authentication and 
     world.respondio.signingKey,
   );
 
-  expect(response.status).toBe(413);
+  expect(response.status).toBe(200);
+  const logged = await app.waitForLog("respondio.notification_too_large");
+  expect(logged).toMatchObject({ level: "error", workspace: "main" });
   expect(await chatOf()).toEqual([]);
+  expect(world.llm.requests).toHaveLength(0);
 });
 
 test("§1 malformed notifications are logged without running the agent and others are ignored", async () => {
