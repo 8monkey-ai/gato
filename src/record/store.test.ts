@@ -27,6 +27,87 @@ describe("ConversationStore reads", () => {
   });
 });
 
+const customer = (at: string) => `[${at}] customer {"ref":"${at}"}\n  Hi\n`;
+const agent = (at: string, text: string, delivery = "sent") =>
+  `[${at}] agent {"delivery":"${delivery}"}\n  ${text}\n`;
+
+async function chatWith(content: string) {
+  const root = await temporaryRoot();
+  await Bun.write(join(root, "c/1/chat.txt"), content);
+  const store = await ConversationStore.open(root);
+  return {
+    store,
+    chat: store.get("c", "1"),
+    file: join(root, "c/1/chat.txt"),
+  };
+}
+
+describe("Conversation.readFromLatestCustomerMessage", () => {
+  test("gives the entries from the latest customer message to the end", async () => {
+    const { chat } = await chatWith(
+      [
+        customer("2026-01-05T10:00:00.000Z"),
+        agent("2026-01-05T10:01:00.000Z", "One"),
+        customer("2026-01-05T10:02:00.000Z"),
+        agent("2026-01-05T10:03:00.000Z", "Two"),
+      ].join("\n"),
+    );
+    const { entries, damaged } = await chat.readFromLatestCustomerMessage();
+    expect(damaged).toBe(false);
+    expect(entries.map((e) => e.at)).toEqual([
+      "2026-01-05T10:02:00.000Z",
+      "2026-01-05T10:03:00.000Z",
+    ]);
+  });
+
+  test("reads back past a long tail and keeps text in other scripts whole", async () => {
+    const long = "ข้อความ ".repeat(40_000);
+    const { chat } = await chatWith(
+      [
+        customer("2026-01-05T10:00:00.000Z"),
+        agent("2026-01-05T10:01:00.000Z", "Earlier"),
+        customer("2026-01-05T10:02:00.000Z"),
+        agent("2026-01-05T10:03:00.000Z", long),
+      ].join("\n"),
+    );
+    const { entries } = await chat.readFromLatestCustomerMessage();
+    expect(entries.map((e) => e.at)).toEqual([
+      "2026-01-05T10:02:00.000Z",
+      "2026-01-05T10:03:00.000Z",
+    ]);
+    expect(entries[1]).toMatchObject({ text: long });
+  });
+
+  test("gives the whole chat when it has no customer message", async () => {
+    const { chat } = await chatWith(
+      `[2026-01-05T10:00:00.000Z] operator {"sender":"user:3"}\n  Hello?\n`,
+    );
+    const { entries } = await chat.readFromLatestCustomerMessage();
+    expect(entries.map((e) => e.kind)).toEqual(["message"]);
+  });
+});
+
+describe("Conversation.readFromLatestCustomerMessage side effects", () => {
+  test("does not change the file", async () => {
+    const content = [
+      customer("2026-01-05T10:00:00.000Z"),
+      agent("2026-01-05T10:01:00.000Z", "Hi", "sending"),
+    ].join("\n");
+    const { chat, file } = await chatWith(content);
+    const { entries } = await chat.readFromLatestCustomerMessage();
+    expect(entries[1]).toMatchObject({ delivery: "sending" });
+    expect(await Bun.file(file).text()).toBe(content);
+  });
+
+  test("reports damage after the latest customer message", async () => {
+    const { chat, store } = await chatWith(
+      `${customer("2026-01-05T10:00:00.000Z")}\n[not a header\n`,
+    );
+    expect((await chat.readFromLatestCustomerMessage()).damaged).toBe(true);
+    expect(store.damagedCount).toBe(1);
+  });
+});
+
 describe("ConversationStore files", () => {
   test("stores attachments inside the chat folder", async () => {
     const chat = (await ConversationStore.open(await temporaryRoot())).get(
