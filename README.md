@@ -134,7 +134,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 
 ## Skills checkout
 
-`SKILLS_DIR` must contain `AGENTS.md` with the repository instructions. Each skill is a folder with a `SKILL.md` file in the [Agent Skills format](https://agentskills.io/specification). The agent can read `SKILL.md` and the `.md`, `.txt`, `.json`, `.csv`, `.yaml`, and `.yml` files of the skill folder, except the files in `scripts/`. Each turn reads the checkout again and keeps that revision until it ends.
+`SKILLS_DIR` must contain `AGENTS.md` with the repository instructions. Each skill is a folder with a `SKILL.md` file in the [Agent Skills format](https://agentskills.io/specification). The agent can read `SKILL.md` and the `.md`, `.txt`, `.json`, `.csv`, `.yaml`, and `.yml` files of the skill folder, except the files in `scripts/`. The harness does not read the `.git` folder of the checkout. Each turn reads the checkout again and keeps that revision until it ends.
 
 ## Operations
 
