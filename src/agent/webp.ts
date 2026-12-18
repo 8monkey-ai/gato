@@ -3,9 +3,13 @@ import pLimit from "p-limit";
 export type ToWebp = (image: Uint8Array) => Promise<Uint8Array>;
 
 // Decoding a photo takes seconds, so each conversion runs in its own worker, outside the event loop.
+// A conversion can use several hundred MiB, so only one runs at a time.
 export function createWebpConverter(worker: URL): ToWebp {
-  const limit = pLimit(2);
-  return (image) => limit(() => convert(worker, image));
+  const limit = pLimit(1);
+  return (image) =>
+    image.byteLength > 20 * 2 ** 20
+      ? Promise.reject(new Error("The image is larger than 20 MiB"))
+      : limit(() => convert(worker, image));
 }
 
 function convert(url: URL, image: Uint8Array) {

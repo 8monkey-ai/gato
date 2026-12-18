@@ -13,10 +13,23 @@ const heic = Uint8Array.from(
   ),
 );
 
-test("converts an image to WebP", async () => {
-  const webp = await toWebp(heic);
+// A black PBM bitmap is small for its pixel count.
+function bitmap(width: number, height: number, size?: number) {
+  const header = new TextEncoder().encode(`P4\n${width} ${height}\n`);
+  const image = new Uint8Array(
+    size ?? header.length + Math.ceil(width / 8) * height,
+  );
+  image.set(header);
+  return image;
+}
 
-  expect(await new Bun.Image(webp).metadata()).toMatchObject({
+const dimensions = async (webp: Uint8Array) => {
+  const { format, width, height } = await new Bun.Image(webp).metadata();
+  return { format, width, height };
+};
+
+test("converts an image to WebP", async () => {
+  expect(await dimensions(await toWebp(heic))).toEqual({
     format: "webp",
     width: 1,
     height: 1,
@@ -27,4 +40,40 @@ test("fails for bytes that are not an image", async () => {
   await expect(
     toWebp(new TextEncoder().encode("not an image")),
   ).rejects.toThrow();
+});
+
+test("converts a 24 megapixel photo", async () => {
+  expect(await dimensions(await toWebp(bitmap(5712, 4284)))).toEqual({
+    format: "webp",
+    width: 5712,
+    height: 4284,
+  });
+}, 30_000);
+
+test("fails for an image of 25 megapixels or more", async () => {
+  await expect(toWebp(bitmap(5000, 5000))).rejects.toThrow();
+});
+
+test("converts only the first page of a file with more pages", async () => {
+  const pages = Buffer.concat([bitmap(1, 1), bitmap(5000, 5000)]);
+
+  expect(await dimensions(await toWebp(pages))).toEqual({
+    format: "webp",
+    width: 1,
+    height: 1,
+  });
+});
+
+test("converts a file of 20 MiB", async () => {
+  expect(await dimensions(await toWebp(bitmap(1, 1, 20_971_520)))).toEqual({
+    format: "webp",
+    width: 1,
+    height: 1,
+  });
+});
+
+test("fails for a file larger than 20 MiB", async () => {
+  await expect(toWebp(bitmap(1, 1, 20_971_521))).rejects.toThrow(
+    "The image is larger than 20 MiB",
+  );
 });
