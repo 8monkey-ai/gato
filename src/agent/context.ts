@@ -99,7 +99,7 @@ async function attachmentPart(
   if (saved !== undefined) return preparedPart(saved);
   const data = await conversation.readAttachment(attachment.file);
   const mediaType = modelMediaType(kind, attachment.mime);
-  if (mediaType === "application/pdf" && (await isPasswordProtected(data)))
+  if (mediaType === "application/pdf" && isPasswordProtected(data))
     return {
       type: "text",
       text: `[${label}: the original content was replaced because the PDF is password-protected]`,
