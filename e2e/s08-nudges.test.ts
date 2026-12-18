@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -8,6 +7,7 @@ import {
   stalled,
   waitUntil,
   writeChat,
+  writeRecentChats,
 } from "./support/app.ts";
 import { lastUserText, type LlmRequest } from "./support/fake-openrouter.ts";
 import { createWorld, type World } from "./support/world.ts";
@@ -31,6 +31,12 @@ async function startWith(
     channels === "telegram" ? world.telegram.connectionId : "respondio-main";
   for (const [contact, text] of Object.entries(chats))
     await writeChat(world.dataDir, connection, contact, text);
+  await writeRecentChats(
+    world.dataDir,
+    Object.fromEntries(
+      Object.keys(chats).map((c) => [`${connection}/${c}`, minutesAgo(0)]),
+    ),
+  );
   await prepareData(join(world.dataDir, connection));
   world.llm.respond((request) =>
     isNudge(request) ? { text: "Still interested?" } : { text: "Hi." },
@@ -129,7 +135,6 @@ test("§8 no nudges outside permitted hours or when switched off", async () => {
 });
 
 test("§8 a chat whose latest activity is older than the longest milestone gets no nudge, and an untouched one is not read", async () => {
-  const old = new Date(Date.now() - 799 * 60_000);
   const app = await startWith(
     {
       "1": stalled(800, 799),
@@ -138,7 +143,14 @@ test("§8 a chat whose latest activity is older than the longest milestone gets 
     },
     {},
     "telegram",
-    (folder) => utimes(join(folder, "2", "chat.txt"), old, old),
+    async () => {
+      const connection = world.telegram.connectionId;
+      await writeRecentChats(world.dataDir, {
+        [`${connection}/1`]: minutesAgo(0),
+        [`${connection}/2`]: minutesAgo(799),
+        [`${connection}/3`]: minutesAgo(0),
+      });
+    },
   );
   await waitUntil(() => world.telegram.sent.length, 3000);
   await Bun.sleep(400);
@@ -172,3 +184,24 @@ test("§8 a restart does not repeat a committed attempt", async () => {
   await Bun.sleep(800);
   expect(world.llm.requests).toHaveLength(0);
 });
+
+test("§8 a restart keeps the chats that the harness saved, so a nudge still follows", async () => {
+  world = await createWorld();
+  world.llm.respond((request) =>
+    isNudge(request) ? { text: "Still interested?" } : { text: "Hi." },
+  );
+  const env = { ...fast, NUDGES_MILESTONES_MINUTES: "0.05,10" };
+  const first = await world.start(env);
+  world.telegram.push(42, { text: "Hello" });
+  await waitUntil(() => world.telegram.sent.length);
+  await first.stop();
+
+  const second = await world.start(env);
+  await second.waitForLog("nudge.started", () => true, 6000);
+  await waitUntil(() => world.telegram.sent.length === 2, 3000);
+  expect(world.telegram.sent.map((s) => s.text)).toEqual([
+    "Hi.",
+    "Still interested?",
+  ]);
+  expect(first.logs.map((l) => l.event)).not.toContain("nudge.started");
+}, 15_000);

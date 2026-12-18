@@ -19,7 +19,7 @@ Run `bun check` before you report work done and before each commit.
 - Unit tests are next to the code as `*.test.ts`.
 - End-to-end tests are in the top-level `e2e/` folder. A test starts the application as a process with environment variables and a temporary data folder. It uses only the HTTP routes, the data folder, and the network calls of the application.
 - Fake HTTP servers replace the channel platforms, the model gateway, and the MCP servers (`e2e/support/`). Each fake records the calls it receives.
-- Each test name starts with the `SPECS.md` section that it checks. `e2e/journeys.test.ts` checks the acceptance journeys.
+- Each test name starts with the `SPECS.md` section that it checks. `e2e/journeys.test.ts` checks the acceptance journeys, and `e2e/platform-limits.test.ts` checks the platform limits in this file.
 
 ## Code layout
 
@@ -123,7 +123,9 @@ Each conversation has the folder `<CONVERSATIONS_DIR>/<connection>/<contact>/`, 
 
 Edit a chat folder only while no work on that chat is in progress. The next operation on that chat uses the edit without a restart.
 
-To import history, create chat folders in this format. Imported messages do not start replies, but imported chats can receive nudges.
+To import history, create chat folders in this format. Imported messages do not start replies.
+
+`<CONVERSATIONS_DIR>/recent-chats.json` is the list of chats that the harness saved within the longest nudge milestone. Nudge checks read only the chats on this list, so that they do not read each chat folder. The file is a JSON object: each key is `<connection>/<contact>` and each value is the time of the latest save of `chat.txt`, for example `{"telegram-123456/987654":"2026-01-05T10:00:06.000Z"}`. The harness writes the file at most once every 10 seconds and at shutdown, and removes older chats from it. A missing file gives an empty list. A file that is not JSON or not in this format gives an empty list and the log event `record.recent_chats_unreadable`. If the harness cannot read the file, for example because of an I/O error on the mount, it does not start.
 
 The harness keeps lines that it cannot read unchanged. The log event `record.damaged` names chats with unreadable entries.
 
@@ -162,5 +164,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 - After a restart, the harness does not resume unfinished turns. When it next reads a chat, it changes any `sending` entries to `uncertain`.
 - The data folder can be a bucket mount, for example a Supabase Storage bucket mounted by rclone with a write cache. Each save then reaches the bucket about 1 second after the harness writes it. If the VM disk is lost in that second, the change is lost. A restart loses nothing. So on a bucket mount, "saved before acknowledging receipt" (`SPECS.md` §1) means saved on the VM disk.
 - Nudges make at most one attempt for each conversation in each check, and agent messages and agent notes, including the "Nudge" note, are the agent activity. These rules are fixed.
-- A nudge check skips a chat when its `chat.txt` has not changed within the longest milestone. Tools that write chat folders, for example an importer, must set the modification time of `chat.txt` to the time of its latest entry. Otherwise, nudge checks read each of these chats until the longest milestone has passed. On a bucket mount, the modification time is always the upload time, so nudge checks read each imported chat until the longest milestone has passed after the upload.
+- A nudge check reads only the chats that the harness saved within the longest milestone (`recent-chats.json`). The check does not read the folder of each chat, because on a bucket mount that lists the whole bucket. So a chat that a tool or an operator wrote outside the harness, for example an importer, gets no nudge until the harness saves it, for example at the next customer message. A data folder without `recent-chats.json`, for example at the first start, starts with an empty list. Chats saved before that start get no nudge until the harness saves them again.
+- The harness writes `recent-chats.json` at most once every 10 seconds, because each write is an upload on a bucket mount, and it writes the file at shutdown. If the process stops without a shutdown, the chats saved in the last 10 seconds are not on the list after the restart, and they get no nudge until the harness saves them again.
+- Only one harness process can use a data folder at a time, because each process writes the whole `recent-chats.json`. When the longest milestone becomes longer, the list has the chats of the longer window only after the harness has run for that window.
 - A chat is not due for a nudge when its latest customer or agent activity is older than the longest milestone (12 hours 45 minutes by default). The harness can miss a nudge if the chat passes this limit between checks.

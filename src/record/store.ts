@@ -1,4 +1,4 @@
-import { mkdir, opendir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { log } from "../log.ts";
@@ -9,6 +9,8 @@ import {
   parseChat,
   serializeChat,
 } from "./chat-file.ts";
+import { openRecentChats } from "./recent-chats.ts";
+import { writeAtomic } from "./write-atomic.ts";
 
 export type Summary = { at: string; text: string };
 
@@ -20,7 +22,11 @@ type Edit = Chat & {
   save(): Promise<void>;
 };
 
-type Shared = { locks: Map<string, Promise<unknown>>; damaged: Set<string> };
+type Shared = {
+  locks: Map<string, Promise<unknown>>;
+  damaged: Set<string>;
+  recent: Awaited<ReturnType<typeof openRecentChats>>;
+};
 
 const safeId = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -87,6 +93,7 @@ export class Conversation {
     const save = async () => {
       await mkdir(join(this.dir, "attachments"), { recursive: true });
       await writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
+      this.shared.recent.record(this.id);
     };
     if (markInterruptedSends(entries, this.id)) await save();
     return {
@@ -143,17 +150,23 @@ export class Conversation {
 }
 
 export class ConversationStore {
-  readonly #shared: Shared = { locks: new Map(), damaged: new Set() };
+  readonly #shared: Shared;
 
-  private constructor(private readonly root: string) {}
+  private constructor(
+    private readonly root: string,
+    recent: Shared["recent"],
+  ) {
+    this.#shared = { locks: new Map(), damaged: new Set(), recent };
+  }
 
-  static async open(root: string): Promise<ConversationStore> {
+  // The store keeps chats on its list of recent saves for `recentMs`.
+  static async open(root: string, recentMs: number) {
     if (!(await stat(root)).isDirectory())
       throw new Error(`${root} is not a folder`);
     const probe = join(root, ".write-check");
     await Bun.write(probe, "ok");
     await unlink(probe);
-    return new ConversationStore(root);
+    return new ConversationStore(root, await openRecentChats(root, recentMs));
   }
 
   get(connection: string, contact: string): Conversation {
@@ -174,19 +187,20 @@ export class ConversationStore {
     return this.#shared.damaged.size;
   }
 
-  // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
-  async changedSince(connection: string, time: number) {
-    const dir = join(this.root, connection);
-    const changed: Conversation[] = [];
-    for await (const item of await opendir(dir).catch(() => [])) {
-      if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      const modified = await stat(join(dir, item.name, "chat.txt")).then(
-        (s) => s.mtimeMs,
-        () => 0,
-      );
-      if (modified >= time) changed.push(this.get(connection, item.name));
-    }
-    return changed;
+  // A save is never earlier than the latest entry of the chat, so a chat that the store did not save within `recentMs` has no activity within it.
+  recentlyChanged(connection: string) {
+    const prefix = `${connection}/`;
+    return this.#shared.recent
+      .ids()
+      .filter((id) => id.startsWith(prefix))
+      .map((id) => id.slice(prefix.length))
+      .filter((contact) => safeId.test(contact))
+      .map((contact) => this.get(connection, contact));
+  }
+
+  // Writes the list file now, so that a clean shutdown keeps every save.
+  flush() {
+    return this.#shared.recent.flush();
   }
 }
 
@@ -211,12 +225,6 @@ function parseSummary(content: string): Summary | undefined {
   return at && !Number.isNaN(at.getTime())
     ? { at: at.toISOString(), text: match[2] ?? "" }
     : undefined;
-}
-
-async function writeAtomic(path: string, content: string) {
-  const temporary = `${path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
-  await Bun.write(temporary, content);
-  await rename(temporary, path);
 }
 
 function safeFileName(name: string): string {
