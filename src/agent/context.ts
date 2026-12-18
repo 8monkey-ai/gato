@@ -28,21 +28,17 @@ const attribution: Record<MessageEntry["role"], string> = {
   workflow: "[Workflow] ",
 };
 
+export const summaryMessage = (summary: string): ModelMessage => ({
+  role: "assistant",
+  content: `[Private notes about this contact]\n${summary}`,
+});
+
 export async function buildContext(
   conversation: Conversation,
   entries: readonly Entry[],
   connection: Connection,
   prepare: Preparer,
-  summary: string | undefined,
 ): Promise<ModelMessage[]> {
-  const notes: ModelMessage[] = summary
-    ? [
-        {
-          role: "assistant",
-          content: `[Private notes about this contact]\n${summary}`,
-        },
-      ]
-    : [];
   // The limit bounds channel downloads when the history has many files that were never retrieved.
   const limit = pLimit(8);
   const history = await limit
@@ -58,7 +54,7 @@ export async function buildContext(
       limit.clearQueue();
       throw error;
     });
-  return [...notes, ...history.flat()];
+  return history.flat();
 }
 
 async function messageParts(

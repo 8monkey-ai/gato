@@ -56,7 +56,6 @@ test("a PDF that goes to the main call is read once", async () => {
     [entry],
     {} as Connection,
     preparer(conversation),
-    undefined,
   );
 
   expect(reads).toHaveBeenCalledTimes(1);
@@ -74,7 +73,6 @@ test("a saved preparation is reused without reading the file", async () => {
     [entry],
     {} as Connection,
     preparer(conversation, "test/doc"),
-    undefined,
   );
 
   expect(reads).toHaveBeenCalledTimes(0);
@@ -105,13 +103,10 @@ async function slowPreparations(entries: MessageEntry[]) {
     running--;
     return `photo ${attachment.name}`;
   };
-  const messages = await buildContext(
-    conversation,
-    entries,
-    {} as Connection,
-    { saved: () => undefined, prepare },
-    undefined,
-  );
+  const messages = await buildContext(conversation, entries, {} as Connection, {
+    saved: () => undefined,
+    prepare,
+  });
   return { mostRunning, text: JSON.stringify(messages) };
 }
 
@@ -171,7 +166,6 @@ test("starts no more preparations after one fails", async () => {
     ),
     {} as Connection,
     { saved: () => undefined, prepare },
-    undefined,
   );
 
   await expect(context).rejects.toThrow("Preparation failed");

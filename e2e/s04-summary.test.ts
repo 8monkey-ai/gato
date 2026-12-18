@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { waitUntil, writeChat } from "./support/app.ts";
 import {
   contentText,
+  isPreparationCall,
   isSummaryCall,
   lastUserText,
   type LlmReply,
@@ -117,4 +118,29 @@ test("§4 a failed refresh continues the reply without summary and keeps the sav
   const { first } = await run(history(5), { status: 400 }, undefined, saved);
   expect(first).toEqual(["user", "I need 40 cups for an event"]);
   expect(await Bun.file(summaryFile()).text()).toBe(saved);
+});
+
+test("§4 the summary is generated while the turn prepares its attachments", async () => {
+  world = await createWorld();
+  await writeChat(world.dataDir, world.telegram.connectionId, "42", history(5));
+  world.telegram.files.set("photo-1", new Uint8Array([137, 80, 78, 71]));
+  world.llm.respond(async (request) => {
+    if (isPreparationCall(request)) return { text: "A red cup." };
+    if (!isSummaryCall(request)) return { text: "Hello again." };
+    const prepared = await waitUntil(
+      () => world.llm.requests.some(isPreparationCall),
+      1000,
+    ).catch(() => false);
+    return prepared ? { text: "Notes" } : { status: 400 };
+  });
+  await world.start({ IMAGE_PREPARATION_MODEL: "test/vision" });
+  world.telegram.push(42, {
+    photo: [{ file_id: "photo-1", file_unique_id: "p1", width: 9, height: 9 }],
+  });
+
+  await waitUntil(() => world.telegram.sent.length);
+  const first = world.llm.mainRequests()[0]!.messages[1]!;
+  expect(contentText(first.content)).toBe(
+    "[Private notes about this contact]\nNotes",
+  );
 });

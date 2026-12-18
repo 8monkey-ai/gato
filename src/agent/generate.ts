@@ -21,7 +21,7 @@ import {
   skillCatalogue,
 } from "../skills/skills.ts";
 import type { McpServer } from "../tools/mcp.ts";
-import { buildContext } from "./context.ts";
+import { buildContext, summaryMessage } from "./context.ts";
 import type { Budget, createGateway } from "./models.ts";
 import { createPreparer } from "./preparation.ts";
 import { fillTemplate, loadPrompts, type Prompts } from "./prompts.ts";
@@ -97,12 +97,6 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
       ? latestMonthStart(now, config.timezone)
       : new Date(0),
   );
-  const summary = await contactSummary(conversation, entries, {
-    model: turn.model(config.models.summary, "summary"),
-    prompt: prompts.summary,
-    timezone: config.timezone,
-    signal: budget.signal,
-  });
   const prepare = createPreparer({
     models: config.models.preparation,
     prompts,
@@ -111,15 +105,27 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
     signal: budget.signal,
     conversation,
   });
-  const messages = await buildContext(
-    conversation,
-    config.recentHistoryOnly
-      ? latestMonth(entries, now, config.timezone)
-      : entries,
-    connection,
-    prepare,
-    summary,
-  );
+  const [summary, history] = await Promise.allSettled([
+    contactSummary(conversation, entries, {
+      model: turn.model(config.models.summary, "summary"),
+      prompt: prompts.summary,
+      timezone: config.timezone,
+      signal: budget.signal,
+    }),
+    buildContext(
+      conversation,
+      config.recentHistoryOnly
+        ? latestMonth(entries, now, config.timezone)
+        : entries,
+      connection,
+      prepare,
+    ),
+  ]);
+  if (history.status === "rejected") throw history.reason;
+  if (summary.status === "rejected") throw summary.reason;
+  const messages = summary.value
+    ? [summaryMessage(summary.value), ...history.value]
+    : history.value;
   // Model gateways refuse a request that ends with an assistant message.
   const endsWithTeam = messages.at(-1)?.role === "assistant";
   const trigger =
