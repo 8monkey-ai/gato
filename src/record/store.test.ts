@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, utimes } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -139,6 +139,21 @@ describe("ConversationStore files", () => {
     expect(file).toMatch(/^attachments\/[0-9a-f]{8}-passwd$/);
     expect([...(await chat.readAttachment(file))]).toEqual([1, 2]);
     expect(() => chat.readAttachment("../chat.txt")).toThrow();
+  });
+
+  test("creates the chat folder at the first save, without an attachments folder", async () => {
+    const root = await temporaryRoot();
+    await (await ConversationStore.open(root)).get("c", "1").lock((edit) => {
+      edit.add({
+        kind: "note",
+        author: "agent",
+        at: "2026-01-05T10:00:00.000Z",
+        text: "Nudge",
+      });
+      return edit.save();
+    });
+
+    expect(await readdir(join(root, "c/1"))).toEqual(["chat.txt"]);
   });
 
   test("rejects unsafe identifiers", async () => {

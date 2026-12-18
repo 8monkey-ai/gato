@@ -1,4 +1,4 @@
-import { mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
+import { open, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import pLimit from "p-limit";
@@ -92,16 +92,13 @@ export class Conversation {
   }
 
   async #open(): Promise<Edit> {
-    const file = Bun.file(join(this.dir, "chat.txt"));
-    const parsed = (await file.exists())
-      ? parseChat(await file.text())
-      : { entries: [], damaged: 0 };
+    const parsed = parseChat(
+      (await readIfExists(join(this.dir, "chat.txt"))) ?? "",
+    );
     this.#report(parsed.damaged);
     const entries = sortByTime(parsed.entries);
-    const save = async () => {
-      await mkdir(join(this.dir, "attachments"), { recursive: true });
-      await writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
-    };
+    const save = () =>
+      writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
     if (markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
@@ -130,7 +127,6 @@ export class Conversation {
 
   async writeAttachment(bytes: Uint8Array, name: string): Promise<string> {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
-    await mkdir(join(this.dir, "attachments"), { recursive: true });
     await Bun.write(join(this.dir, file), bytes);
     return file;
   }
@@ -143,12 +139,11 @@ export class Conversation {
   }
 
   async readSummary(): Promise<Summary | undefined> {
-    const file = Bun.file(join(this.dir, "summary.txt"));
-    return (await file.exists()) ? parseSummary(await file.text()) : undefined;
+    const content = await readIfExists(join(this.dir, "summary.txt"));
+    return content === undefined ? undefined : parseSummary(content);
   }
 
   async saveSummary(summary: Summary) {
-    await mkdir(this.dir, { recursive: true });
     await writeAtomic(
       join(this.dir, "summary.txt"),
       `Summarized at: ${summary.at}\n\n${summary.text}\n`,
@@ -256,6 +251,16 @@ function parseSummary(content: string): Summary | undefined {
     : undefined;
 }
 
+async function readIfExists(path: string) {
+  try {
+    return await Bun.file(path).text();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+// Bun.write creates missing folders, so a new chat needs no separate mkdir.
 async function writeAtomic(path: string, content: string) {
   const temporary = `${path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
   await Bun.write(temporary, content);

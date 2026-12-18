@@ -28,42 +28,28 @@ export const isPreparedKind = (kind: string): kind is PreparedKind =>
 export const modelMediaType = (kind: PreparedKind, mime: string | undefined) =>
   mime?.split(";")[0]?.trim().toLowerCase() || defaultMediaTypes[kind];
 
-export function createPreparer(deps: {
+type Deps = {
   models: Config["models"]["preparation"];
   prompts: Prompts;
   model: (modelId: string) => LanguageModel;
   transcriptionModel: (modelId: string) => TranscriptionModel;
   signal: AbortSignal;
   conversation: Conversation;
-}) {
-  return async (
+};
+
+export function createPreparer(deps: Deps) {
+  const modelFor = (kind: string) =>
+    isPreparedKind(kind) ? deps.models[kind] : undefined;
+  const prepare = async (
     entry: MessageEntry,
     attachment: Attachment,
-    file: string,
+    data: Uint8Array,
   ): Promise<string | undefined> => {
     const kind = attachment.kind;
-    const modelId = isPreparedKind(kind) ? deps.models[kind] : undefined;
+    const modelId = modelFor(kind);
     if (!modelId || !isPreparedKind(kind)) return undefined;
-    if (attachment.prepared) return attachment.prepared.text;
-    const data = await deps.conversation.readAttachment(file);
     const text = (
-      kind === "audio"
-        ? await transcribeAudio(
-            deps.transcriptionModel(modelId),
-            data,
-            deps.signal,
-          )
-        : await prepareWithChatModel(
-            deps.model(modelId),
-            deps.prompts[`prepare-${kind}`],
-            {
-              type: "file",
-              data,
-              mediaType: modelMediaType(kind, attachment.mime),
-              filename: attachment.name,
-            },
-            deps.signal,
-          )
+      await modelText(deps, modelId, kind, attachment, data)
     ).trim();
     if (!text)
       throw new PreparationError(
@@ -74,6 +60,33 @@ export function createPreparer(deps: {
     });
     return text;
   };
+  return {
+    saved: (attachment: Attachment) =>
+      modelFor(attachment.kind) ? attachment.prepared?.text : undefined,
+    prepare,
+  };
+}
+
+function modelText(
+  deps: Deps,
+  modelId: string,
+  kind: PreparedKind,
+  attachment: Attachment,
+  data: Uint8Array,
+) {
+  return kind === "audio"
+    ? transcribeAudio(deps.transcriptionModel(modelId), data, deps.signal)
+    : prepareWithChatModel(
+        deps.model(modelId),
+        deps.prompts[`prepare-${kind}`],
+        {
+          type: "file",
+          data,
+          mediaType: modelMediaType(kind, attachment.mime),
+          filename: attachment.name,
+        },
+        deps.signal,
+      );
 }
 
 // `transcribe()` takes no media type; the AI SDK finds the format from the bytes.
