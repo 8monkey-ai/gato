@@ -12,8 +12,12 @@ import { createWorld, type World } from "./support/world.ts";
 let world: World;
 afterEach(async () => world.close());
 
-const bmp =
-  "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==";
+const images = {
+  HEIC: "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAABfG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAAImlsb2MAAAAAREAAAQABAAAAAAGcAAEAAAAAAAAAJwAAACNpaW5mAAAAAAABAAAAFWluZmUCAAAAAAEAAGh2YzEAAAAADnBpdG0AAAAAAAEAAAD8aXBycAAAANxpcGNvAAAAdWh2Y0MBA3AAAACQAAAAAAAe8AD8/fj4AAAPA2AAAQAYQAEMAf//A3AAAAMAkAAAAwAAAwAeugJAYQABAClCAQEDcAAAAwCQAAADAAADAB6gIIEFluqumubgIaDAgAAADIAAAAMAhGIAAQAGRAHBc8GJAAAAE2NvbHJuY2x4AAEADQAGgAAAABRpc3BlAAAAAAAAAEAAAABAAAAAKGNsYXAAAAABAAAAAQAAAAEAAAAB////wQAAAAL////BAAAAAgAAABBwaXhpAAAAAAMICAgAAAAYaXBtYQAAAAAAAAABAAEFgQIDBYQAAAAvbWRhdAAAACMoAa8EEhOM4Pjpwmg/3VH8WpW0nvJ+0Ksr40mfd7EYkqn/oA==",
+  TIFF: "SUkqAAgAAAAKAAABBAABAAAAAQAAAAEBBAABAAAAAQAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAQAAABcBBAABAAAAAwAAABwBAwABAAAAAQAAAAAAAAAIAAgACAD/AAA=",
+  AVIF: "AAAAHGZ0eXBhdmlmAAAAAG1pZjFhdmlmbWlhZgAAANZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAAA+gABAAAAAAAAACgAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABhdjAxAAAAAA5waXRtAAAAAAABAAAAVmlwcnAAAAA4aXBjbwAAAAxhdjFDgQAMAAAAABRpc3BlAAAAAAAAAAEAAAABAAAAEHBpeGkAAAAAAwgICAAAABZpcG1hAAAAAAAAAAEAAQOBAgMAAAAwbWRhdBIACggYAAaICGg0IDIaGUeHhiGHnnnmgAAAkEDJHGFLi9GPUUVOpKA=",
+  BMP: "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==",
+};
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
 
@@ -61,25 +65,42 @@ async function storedFile() {
   );
 }
 
-test.each([
-  ["the main call", {}, () => world.llm.mainRequests()],
-  [
-    "the preparation model",
-    { IMAGE_PREPARATION_MODEL: "test/vision" },
-    () => world.llm.requests.filter(isPreparationCall),
-  ],
-])(
-  "§3 an image in another format than JPEG, PNG, GIF, or WebP goes to %s as WebP, and the original stays stored",
-  async (_, env, calls) => {
-    await sendImage(bmp, "image/bmp", env);
+async function sentImage(calls: () => LlmRequest[]) {
+  const [url] = calls().flatMap(imageUrls);
+  const [header, data] = url!.split(",");
+  return {
+    header,
+    metadata: await new Bun.Image(Buffer.from(data!, "base64")).metadata(),
+  };
+}
 
-    const urls = calls().map(imageUrls);
-    expect(urls.map((call) => call.map((url) => url?.split(",")[0]))).toEqual([
-      ["data:image/webp;base64"],
-    ]);
-    expect(await storedFile()).toBe(bmp);
+test.each(Object.entries(images))(
+  "§3 an image in the %s format goes to the main call as WebP, and the original stays stored",
+  async (format, image) => {
+    await sendImage(image, `image/${format.toLowerCase()}`);
+
+    expect(await sentImage(() => world.llm.mainRequests())).toMatchObject({
+      header: "data:image/webp;base64",
+      metadata: { format: "webp", width: 1, height: 1 },
+    });
+    expect(await storedFile()).toBe(image);
   },
 );
+
+test("§3 an image in another format goes to the preparation model as WebP", async () => {
+  await sendImage(images.HEIC, "image/heic", {
+    IMAGE_PREPARATION_MODEL: "test/vision",
+  });
+
+  expect(
+    await sentImage(() => world.llm.requests.filter(isPreparationCall)),
+  ).toMatchObject({
+    header: "data:image/webp;base64",
+    metadata: { format: "webp", width: 1, height: 1 },
+  });
+  expect(world.llm.mainRequests().flatMap(imageUrls)).toEqual([]);
+  expect(await storedFile()).toBe(images.HEIC);
+});
 
 test("§3 a PNG image goes to the model unchanged", async () => {
   await sendImage(png, "image/png");

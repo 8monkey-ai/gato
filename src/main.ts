@@ -1,6 +1,7 @@
 import { checkModels, createGateway } from "./agent/models.ts";
 import { loadPrompts } from "./agent/prompts.ts";
 import { createTurnRunner } from "./agent/turn.ts";
+import { createWebpConverter } from "./agent/webp.ts";
 import type { ChannelFactory } from "./channels/channel.ts";
 import { respondio } from "./channels/respondio/respondio.ts";
 import { telegram } from "./channels/telegram/telegram.ts";
@@ -44,6 +45,10 @@ async function prepare(env: Env) {
     config,
     gateway: createGateway(config.openrouter),
     mcpServers,
+    // Bundled modules have no path of their own, so the path of the worker starts at the entry point.
+    toWebp: createWebpConverter(
+      new URL("agent/webp-worker.ts", Bun.pathToFileURL(Bun.main)),
+    ),
   });
   return { config, store, connections, runTurn };
 }

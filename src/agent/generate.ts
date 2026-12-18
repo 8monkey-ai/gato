@@ -27,11 +27,13 @@ import { createPreparer } from "./preparation.ts";
 import { fillTemplate, loadPrompts, type Prompts } from "./prompts.ts";
 import { contactSummary } from "./summary.ts";
 import { openTools } from "./tools.ts";
+import type { ToWebp } from "./webp.ts";
 
 export type AgentDeps = {
   config: Config;
   gateway: ReturnType<typeof createGateway>;
   mcpServers: readonly McpServer[];
+  toWebp: ToWebp;
 };
 
 export type Turn = {
@@ -54,7 +56,7 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
   ]);
   reportProblems("prompts.problems", problems);
   reportProblems("skills.problems", instructions.problems);
-  const messages = await turnMessages(config, prompts, turn);
+  const messages = await turnMessages(deps, prompts, turn);
   const tools = await openTools({
     instructions,
     prompts,
@@ -81,7 +83,11 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
   }
 }
 
-async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
+async function turnMessages(
+  { config, toWebp }: AgentDeps,
+  prompts: Prompts,
+  turn: Turn,
+) {
   const { conversation, connection, budget } = turn;
   const now = new Date();
   // The summary source is also the latest month.
@@ -111,6 +117,7 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
       : entries,
     connection,
     prepare,
+    toWebp,
     summary,
   );
   // Model gateways refuse a request that ends with an assistant message.

@@ -34,6 +34,8 @@ async function pdfChat(prepared?: { model: string; text: string }) {
   return { conversation, entry, reads: spyOn(conversation, "readAttachment") };
 }
 
+const noWebp = () => Promise.reject(new Error("No image is expected"));
+
 const preparer = (conversation: Conversation, document?: string) =>
   createPreparer({
     models: { image: undefined, document, audio: undefined },
@@ -56,6 +58,7 @@ test("a PDF that goes to the main call is read once", async () => {
     [entry],
     {} as Connection,
     preparer(conversation),
+    noWebp,
     undefined,
   );
 
@@ -74,6 +77,7 @@ test("a saved preparation is reused without reading the file", async () => {
     [entry],
     {} as Connection,
     preparer(conversation, "test/doc"),
+    noWebp,
     undefined,
   );
 

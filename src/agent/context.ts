@@ -12,6 +12,7 @@ import {
   type Preparer,
 } from "./preparation.ts";
 import { isPasswordProtected } from "./protected-pdf.ts";
+import type { ToWebp } from "./webp.ts";
 
 type Part = TextPart | FilePart;
 
@@ -33,6 +34,7 @@ export async function buildContext(
   entries: readonly Entry[],
   connection: Connection,
   prepare: Preparer,
+  toWebp: ToWebp,
   summary: string | undefined,
 ): Promise<ModelMessage[]> {
   const messages: ModelMessage[] = summary
@@ -46,7 +48,7 @@ export async function buildContext(
   for (const entry of entries.filter(isVisible)) {
     if (entry.role !== "agent")
       await ensureFiles(conversation, connection, entry);
-    const parts = await messageParts(conversation, entry, prepare);
+    const parts = await messageParts(conversation, entry, prepare, toWebp);
     messages.push(...toMessages(entry, parts));
   }
   return messages;
@@ -56,6 +58,7 @@ async function messageParts(
   conversation: Conversation,
   entry: MessageEntry,
   prepare: Preparer,
+  toWebp: ToWebp,
 ) {
   const parts: Part[] = [];
   const text = attribution[entry.role] + (entry.text ?? "");
@@ -67,7 +70,13 @@ async function messageParts(
             type: "text",
             text: `[${attachment.kind} sent: ${attachment.source}]`,
           }
-        : await attachmentPart(conversation, entry, attachment, prepare),
+        : await attachmentPart(
+            conversation,
+            entry,
+            attachment,
+            prepare,
+            toWebp,
+          ),
     );
   }
   return parts;
@@ -78,6 +87,7 @@ async function attachmentPart(
   entry: MessageEntry,
   attachment: Attachment,
   prepare: Preparer,
+  toWebp: ToWebp,
 ): Promise<Part> {
   const label = `${attachment.kind}${attachment.name ? ` "${attachment.name}"` : ""}`;
   const kind = attachment.kind;
@@ -101,7 +111,9 @@ async function attachmentPart(
   const data = await conversation.readAttachment(attachment.file);
   const mediaType = modelMediaType(kind, attachment.mime);
   const file =
-    kind === "image" ? await modelImage(data, mediaType) : { data, mediaType };
+    kind === "image"
+      ? await modelImage(data, mediaType, toWebp)
+      : { data, mediaType };
   if (file.mediaType === "application/pdf" && isPasswordProtected(file.data))
     return {
       type: "text",
