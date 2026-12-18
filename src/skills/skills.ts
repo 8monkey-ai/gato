@@ -1,7 +1,4 @@
-import { readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-
-import pLimit from "p-limit";
 
 import { type Country, filterCountry } from "./country.ts";
 
@@ -20,7 +17,11 @@ export type Instructions = {
 export class InstructionsError extends Error {}
 
 const skillName = /^(?!-)(?!.*--)[a-z0-9-]{1,64}(?<!-)$/;
-const skillFile = new Bun.Glob("**/SKILL.md");
+// Of the hidden folders, only .agents can hold skills. Scanning all of them would also walk .git.
+const skillFiles = [
+  new Bun.Glob("**/SKILL.md"),
+  new Bun.Glob(".agents/**/SKILL.md"),
+];
 const referenceFiles = new Bun.Glob("**/*.{md,txt,json,csv,yaml,yml}");
 
 export async function loadInstructions(
@@ -39,16 +40,11 @@ export async function loadInstructions(
   const problems: string[] = [];
   const found = new Map<string, Skill>();
   const duplicates = new Set<string>();
-  const loaded = await pLimit(16).map(await skillPaths(dir), (path) =>
-    loadSkill(dir, path, country).catch(
-      (error: Error) => `${path}: ${error.message}`,
-    ),
-  );
-  for (const skill of loaded) {
-    if (typeof skill === "string") {
-      problems.push(skill);
-      continue;
-    }
+  for (const path of await skillPaths(dir)) {
+    const skill = await loadSkill(dir, path, country).catch((error: Error) => {
+      problems.push(`${path}: ${error.message}`);
+    });
+    if (!skill) continue;
     if (found.has(skill.name)) duplicates.add(skill.name);
     found.set(skill.name, skill.skill);
   }
@@ -60,23 +56,9 @@ export async function loadInstructions(
   return { business, skills, problems };
 }
 
-// The .git folder holds no skills, and it can be large or hold files that the harness cannot read.
 async function skillPaths(dir: string) {
-  const top = await readdir(dir, { withFileTypes: true });
-  const nested = await Promise.all(
-    top
-      .filter((entry) => entry.isDirectory() && entry.name !== ".git")
-      .map((entry) =>
-        Array.fromAsync(
-          skillFile.scan({ cwd: join(dir, entry.name), dot: true }),
-          (path) => `${entry.name}/${path}`,
-        ),
-      ),
-  );
-  const atRoot = top.some(
-    (entry) => entry.isFile() && entry.name === "SKILL.md",
-  );
-  return [...(atRoot ? ["SKILL.md"] : []), ...nested.flat()];
+  const scans = skillFiles.map((glob) => Array.fromAsync(glob.scan(dir)));
+  return (await Promise.all(scans)).flat();
 }
 
 async function loadSkill(root: string, path: string, country: Country) {
@@ -89,20 +71,19 @@ async function loadSkill(root: string, path: string, country: Country) {
       `The name "${name}" is not valid or does not match its folder`,
     );
   }
-  const files = (
-    await Array.fromAsync(referenceFiles.scan({ cwd: join(root, folder) }))
-  ).filter((file) => file !== "SKILL.md" && !file.startsWith("scripts/"));
-  const references = await Promise.all(
-    files.map(async (file) => {
-      const text = await Bun.file(join(root, folder, file)).text();
-      return [file, attempt(() => filterCountry(text, country))] as const;
-    }),
-  );
   const skill: Skill = {
     description: filterCountry(description, country).trim(),
     body: filterCountry(body, country).trim(),
-    files: new Map(references),
+    files: new Map(),
   };
+  for await (const file of referenceFiles.scan({ cwd: join(root, folder) })) {
+    if (file === "SKILL.md" || file.startsWith("scripts/")) continue;
+    const text = await Bun.file(join(root, folder, file)).text();
+    skill.files.set(
+      file,
+      attempt(() => filterCountry(text, country)),
+    );
+  }
   return { name, skill };
 }
 
