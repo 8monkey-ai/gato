@@ -9,6 +9,7 @@ import {
   writeChat,
 } from "./support/app.ts";
 import { contentText } from "./support/fake-openrouter.ts";
+import { messageEvent, notify } from "./support/fake-respondio.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -102,6 +103,24 @@ test("§4 with the recent-history limit switched off, a turn reads the history f
   });
   expect(seen()).toEqual(["Old question", "Recent question", "Hi"]);
   await app.waitForLog("record.damaged");
+});
+
+test("§4 with the recent-history limit switched off, a turn for a chat that the agent does not own reads no history file", async () => {
+  world = await createWorld();
+  const chat = join(world.dataDir, "respondio-main", "5");
+  for (const [name, content] of Object.entries(damagedHistory))
+    await Bun.write(join(chat, name), content);
+  const app = await world.start({ AGENT_RECENT_HISTORY: "false" }, "respondio");
+  world.respondio.assign("5", 3);
+  await notify(
+    app.url,
+    "main",
+    messageEvent({ contact: 5, traffic: "incoming", text: "Hi" }),
+    world.respondio.signingKey,
+  );
+  await app.waitForLog("turn.not_agent_owned");
+  await Bun.sleep(300);
+  expect(app.logs.map((l) => l.event)).not.toContain("record.damaged");
 });
 
 test("§4 an entry that is in a history file and in chat.txt is used and kept once", async () => {

@@ -45,13 +45,22 @@ export type Turn = {
   delivery: ReturnType<typeof createDelivery>;
 };
 
-export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
-  const { config } = deps;
-  const { conversation, connection, budget } = turn;
-  const [{ prompts, problems }, instructions] = await Promise.all([
+export async function loadInputs(config: Config) {
+  const [loaded, instructions] = await Promise.all([
     loadPrompts(config.promptsDir),
     loadInstructions(config.skillsDir, config.country),
   ]);
+  return { ...loaded, instructions };
+}
+
+export async function generate(
+  deps: AgentDeps,
+  turn: Turn,
+  loading: ReturnType<typeof loadInputs>,
+): Promise<boolean> {
+  const { config } = deps;
+  const { conversation, connection, budget } = turn;
+  const { prompts, problems, instructions } = await loading;
   reportProblems("prompts.problems", problems);
   reportProblems("skills.problems", instructions.problems);
   const [messages, tools] = await Promise.allSettled([
