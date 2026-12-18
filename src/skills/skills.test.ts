@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -61,4 +61,19 @@ test("fails without usable repository instructions", async () => {
   await expect(loadInstructions(malformed, "my")).rejects.toThrow(
     InstructionsError,
   );
+});
+
+test("does not read the .git folder", async () => {
+  const dir = await checkout({
+    "AGENTS.md": "Be kind.",
+    "skills/stock/SKILL.md": skill("stock", "Stock checks"),
+  });
+  await mkdir(join(dir, ".git/objects"), { recursive: true });
+  await chmod(join(dir, ".git/objects"), 0o000);
+
+  const instructions = await loadInstructions(dir, "my");
+  await chmod(join(dir, ".git/objects"), 0o755);
+
+  expect(skillCatalogue(instructions)).toBe("- stock: Stock checks");
+  expect(instructions.problems).toEqual([]);
 });

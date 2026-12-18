@@ -17,6 +17,11 @@ export type Instructions = {
 export class InstructionsError extends Error {}
 
 const skillName = /^(?!-)(?!.*--)[a-z0-9-]{1,64}(?<!-)$/;
+// Of the hidden folders, only .agents can hold skills. Scanning all of them would also walk .git.
+const skillFiles = [
+  new Bun.Glob("**/SKILL.md"),
+  new Bun.Glob(".agents/**/SKILL.md"),
+];
 const referenceFiles = new Bun.Glob("**/*.{md,txt,json,csv,yaml,yml}");
 
 export async function loadInstructions(
@@ -35,11 +40,7 @@ export async function loadInstructions(
   const problems: string[] = [];
   const found = new Map<string, Skill>();
   const duplicates = new Set<string>();
-  for await (const path of new Bun.Glob("**/SKILL.md").scan({
-    cwd: dir,
-    dot: true,
-  })) {
-    if (path.startsWith(".git/")) continue;
+  for (const path of await skillPaths(dir)) {
     const skill = await loadSkill(dir, path, country).catch((error: Error) => {
       problems.push(`${path}: ${error.message}`);
     });
@@ -53,6 +54,11 @@ export async function loadInstructions(
   }
   const skills = new Map([...found].filter(([, skill]) => skill.description));
   return { business, skills, problems };
+}
+
+async function skillPaths(dir: string) {
+  const scans = skillFiles.map((glob) => Array.fromAsync(glob.scan(dir)));
+  return (await Promise.all(scans)).flat();
 }
 
 async function loadSkill(root: string, path: string, country: Country) {
