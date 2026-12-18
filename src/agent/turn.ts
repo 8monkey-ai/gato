@@ -4,7 +4,7 @@ import { log, redact } from "../log.ts";
 import type { Outcome, Trigger } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
 import { type AgentDeps, generate, loadInputs, type Turn } from "./generate.ts";
-import { createBudget, withCallMetadata } from "./models.ts";
+import { type Budget, createBudget, withCallMetadata } from "./models.ts";
 
 type Stopped = "failed" | "uncertain" | undefined;
 type Result = { outcome: Outcome; detail?: string; stopped: Stopped };
@@ -37,15 +37,6 @@ export function createTurnRunner(deps: AgentDeps) {
       pacingFrom,
       signal: budget.signal,
     });
-    const model = (modelId: string, callType: string) =>
-      budget.limit(
-        withCallMetadata(deps.gateway.language(modelId), {
-          call_type: callType,
-          contact_id: conversation.contact,
-        }),
-      );
-    const transcriptionModel = (modelId: string) =>
-      budget.limitTranscription(deps.gateway.transcription(modelId));
     const turn = {
       id,
       conversation,
@@ -53,11 +44,28 @@ export function createTurnRunner(deps: AgentDeps) {
       trigger,
       budget,
       delivery,
-      model,
-      transcriptionModel,
+      ...turnModels(deps, budget, conversation),
     };
     const result = await execute(deps, turn, owned.inputs, interruption);
     await finish(turn, started, result, where);
+  };
+}
+
+function turnModels(
+  deps: AgentDeps,
+  budget: Budget,
+  conversation: Conversation,
+) {
+  return {
+    model: (modelId: string, callType: string) =>
+      budget.limit(
+        withCallMetadata(deps.gateway.language(modelId), {
+          call_type: callType,
+          contact_id: conversation.contact,
+        }),
+      ),
+    transcriptionModel: (modelId: string) =>
+      budget.limitTranscription(deps.gateway.transcription(modelId)),
   };
 }
 
