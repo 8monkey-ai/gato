@@ -128,45 +128,29 @@ export type ChatEntry = {
   text?: string;
 };
 
-export const chatDir = (dataDir: string, connection: string, contact: string) =>
-  join(dataDir, connection, contact, "chat");
-
-export async function chatFiles(
-  dataDir: string,
-  connection: string,
-  contact: string,
-): Promise<Record<string, string>> {
-  const dir = chatDir(dataDir, connection, contact);
-  const names = (await readdir(dir).catch(() => [])).filter((name) =>
-    /^\d{4}-\d{2}\.txt$/.test(name),
-  );
-  const files: Record<string, string> = {};
-  for (const name of names.sort())
-    files[name] = await Bun.file(join(dir, name)).text();
-  return files;
-}
-
-export async function readChatText(
-  dataDir: string,
-  connection: string,
-  contact: string,
-) {
-  return Object.values(await chatFiles(dataDir, connection, contact)).join(
-    "\n",
-  );
-}
-
+// The whole record: the history files of the old months, then chat.txt.
 export async function readChat(
   dataDir: string,
   connection: string,
   contact: string,
 ): Promise<ChatEntry[]> {
-  return (await readChatText(dataDir, connection, contact))
+  const folder = join(dataDir, connection, contact);
+  const history = (await readdir(join(folder, "history")).catch(() => []))
+    .sort()
+    .map((name) => join("history", name));
+  const texts = await Promise.all(
+    [...history, "chat.txt"].map(async (name) => {
+      const file = Bun.file(join(folder, name));
+      return (await file.exists()) ? file.text() : "";
+    }),
+  );
+  return texts
+    .join("\n")
     .split(/\n(?=\[)/)
     .filter((block) => block.trim())
     .map((block) => {
       const [head = "", ...body] = block.replace(/\n+$/, "").split("\n");
-      const match = header.exec(head);
+      const match = /^\[([^\]]+)\] (\w+)(?: (\{.*\}))?$/.exec(head);
       const text = body.length
         ? body.map((line) => line.slice(2)).join("\n")
         : undefined;
@@ -181,25 +165,13 @@ export async function readChat(
     });
 }
 
-const header = /^\[([^\]]+)\] (\w+)(?: (\{.*\}))?$/;
-
-// Writes each entry into the file of its UTC month, and a damaged block after the entry before it.
 export async function writeChat(
   dataDir: string,
   connection: string,
   contact: string,
   content: string,
 ) {
-  const months: Record<string, string[]> = {};
-  let month = new Date().toISOString().slice(0, 7);
-  for (const block of content.split(/\n(?=\[)/)) {
-    const at = header.exec(block.split("\n")[0] ?? "")?.[1];
-    if (at) month = new Date(at).toISOString().slice(0, 7);
-    (months[month] ??= []).push(block.replace(/\n+$/, ""));
-  }
-  const dir = chatDir(dataDir, connection, contact);
-  for (const [name, blocks] of Object.entries(months))
-    await Bun.write(join(dir, `${name}.txt`), `${blocks.join("\n\n")}\n`);
+  await Bun.write(join(dataDir, connection, contact, "chat.txt"), content);
 }
 
 export const minutesAgo = (minutes: number) =>

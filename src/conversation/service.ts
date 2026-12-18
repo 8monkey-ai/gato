@@ -50,7 +50,7 @@ function record(
   message: IncomingMessage,
   onNew: () => void,
 ) {
-  // A repeated notification or an echo can have a platform time a little different from the recorded message.
+  // A repeated notification or an echo is near the time of the message that it repeats.
   const since = new Date(message.at.getTime() - 24 * 60 * 60 * 1000);
   return conversation.lock(since, async (edit) => {
     const echo =

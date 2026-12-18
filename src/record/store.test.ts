@@ -10,7 +10,7 @@ const temporaryRoot = () => mkdtemp(join(tmpdir(), "gato-store-"));
 describe("ConversationStore reads", () => {
   test("forgets a damaged chat when a later read finds it repaired", async () => {
     const root = await temporaryRoot();
-    const file = join(root, "c/1/chat/2026-01.txt");
+    const file = join(root, "c/1/chat.txt");
     await Bun.write(file, "[not a header\n");
     const store = await ConversationStore.open(root);
     expect((await store.get("c", "1").read(undefined)).damaged).toBe(true);
@@ -39,7 +39,7 @@ describe("ConversationStore files", () => {
     );
     expect(file).toMatch(/^attachments\/[0-9a-f]{8}-passwd$/);
     expect([...(await chat.readAttachment(file))]).toEqual([1, 2]);
-    expect(() => chat.readAttachment("../chat/2026-01.txt")).toThrow();
+    expect(() => chat.readAttachment("../chat.txt")).toThrow();
   });
 
   test("rejects unsafe identifiers", async () => {

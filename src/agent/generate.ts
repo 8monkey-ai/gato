@@ -84,6 +84,7 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
 async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
   const { conversation, connection, budget } = turn;
   const now = new Date();
+  // The summary source is also the latest month.
   const { entries } = await conversation.read(
     config.recentHistoryOnly
       ? latestMonthStart(now, config.timezone)
@@ -188,12 +189,15 @@ async function recordTool(
     tool: part.toolName,
     failed,
   });
-  await turn.conversation.append({
-    kind: "tool",
-    at: new Date().toISOString(),
-    turn: turn.id,
-    name: part.toolName,
-    ...(failed ? { failed } : {}),
-    text: JSON.stringify({ input: part.input as unknown, ...result }),
+  await turn.conversation.lock(new Date(), async (edit) => {
+    edit.add({
+      kind: "tool",
+      at: new Date().toISOString(),
+      turn: turn.id,
+      name: part.toolName,
+      ...(failed ? { failed } : {}),
+      text: JSON.stringify({ input: part.input as unknown, ...result }),
+    });
+    await edit.save();
   });
 }

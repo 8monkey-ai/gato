@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { log } from "../log.ts";
 import type { Attachment, Entry, MessageEntry } from "./chat-file.ts";
-import { hasChangedSince, openMonthlyChat } from "./monthly-chat.ts";
-import { writeAtomic } from "./write-atomic.ts";
+import { openPartitions } from "./partitions.ts";
+import { writeAtomic } from "./text-file.ts";
 
 export type Summary = { at: string; text: string };
 
@@ -32,7 +32,7 @@ export class Conversation {
     return `${this.connection}/${this.contact}`;
   }
 
-  // `since` is the earliest time that the work reads or adds; undefined opens the whole history.
+  // `since` is the earliest time of the entries that the work uses. `undefined` uses the whole record.
   lock<T>(
     since: Date | undefined,
     work: (edit: Edit) => T | Promise<T>,
@@ -51,13 +51,6 @@ export class Conversation {
 
   read(since: Date | undefined): Promise<Chat> {
     return this.lock(since, ({ entries, damaged }) => ({ entries, damaged }));
-  }
-
-  append(entry: Entry): Promise<void> {
-    return this.lock(new Date(entry.at), async (edit) => {
-      edit.add(entry);
-      await edit.save();
-    });
   }
 
   updateAttachment(
@@ -83,14 +76,28 @@ export class Conversation {
   }
 
   async #open(since: Date | undefined): Promise<Edit> {
-    const chat = await openMonthlyChat(join(this.dir, "chat"), since);
-    this.#report(chat.damaged);
+    const record = await openPartitions(this.dir, since);
+    const { entries } = record;
+    const damaged = entries.filter((e) => e.kind === "damaged").length;
+    this.#report(damaged);
     const save = async () => {
       await mkdir(join(this.dir, "attachments"), { recursive: true });
-      await chat.save();
+      await record.save(entries);
     };
-    if (markInterruptedSends(chat.entries, this.id)) await save();
-    return { ...chat, damaged: chat.damaged > 0, save };
+    if (markInterruptedSends(entries, this.id)) await save();
+    return {
+      entries,
+      damaged: damaged > 0,
+      add: (entry) => {
+        let index = entries.length;
+        while (index > 0 && (entries[index - 1]?.at ?? "") > entry.at) index--;
+        entries.splice(index, 0, entry);
+      },
+      remove: (entry) => {
+        entries.splice(entries.indexOf(entry), 1);
+      },
+      save,
+    };
   }
 
   #report(damaged: number) {
@@ -163,17 +170,17 @@ export class ConversationStore {
     return this.#shared.damaged.size;
   }
 
+  // chat.txt holds the latest entries, and a save that changes it renews it, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
     const changed: Conversation[] = [];
     for await (const item of await opendir(dir).catch(() => [])) {
       if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      if (
-        await hasChangedSince(join(dir, item.name, "chat"), time).catch(
-          () => false,
-        )
-      )
-        changed.push(this.get(connection, item.name));
+      const modified = await stat(join(dir, item.name, "chat.txt")).then(
+        (s) => s.mtimeMs,
+        () => 0,
+      );
+      if (modified >= time) changed.push(this.get(connection, item.name));
     }
     return changed;
   }

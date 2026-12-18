@@ -81,7 +81,7 @@ export function serializeChat(entries: readonly Entry[]): string {
   return entries.map(serializeEntry).join("\n\n") + "\n";
 }
 
-function serializeEntry(entry: Entry): string {
+export function serializeEntry(entry: Entry): string {
   if (entry.kind === "damaged") return entry.lines.join("\n");
   const { at, text, kind, ...meta } = entry;
   const tag = "role" in meta ? meta.role : kind;
@@ -93,7 +93,11 @@ function serializeEntry(entry: Entry): string {
   );
 }
 
-export function parseChat(content: string): {
+// A damaged block before the first readable entry takes the time `start`.
+export function parseChat(
+  content: string,
+  start = "",
+): {
   entries: Entry[];
   damaged: number;
 } {
@@ -107,7 +111,7 @@ export function parseChat(content: string): {
       entries.push(entry);
     } else {
       damaged++;
-      entries.push({ kind: "damaged", at: entries.at(-1)?.at ?? "", lines });
+      entries.push({ kind: "damaged", at: entries.at(-1)?.at ?? start, lines });
     }
   }
   return { entries, damaged };

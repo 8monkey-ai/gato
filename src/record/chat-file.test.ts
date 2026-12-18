@@ -16,7 +16,7 @@ const sample = `[2026-01-05T10:00:00.000Z] customer {"ref":"m1","attachments":[{
   Nudge
 `;
 
-describe("chat file format", () => {
+describe("chat.txt format", () => {
   test("reads entries with their text and attributes", () => {
     const { entries, damaged } = parseChat(sample);
     expect(damaged).toBe(0);

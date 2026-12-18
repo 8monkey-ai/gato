@@ -2,11 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 
 import {
-  chatDir,
-  chatFiles,
   minutesAgo,
   readChat,
-  readChatText,
   startApp,
   tempDir,
   waitUntil,
@@ -89,9 +86,10 @@ test("§4 startup reads no chat, and a damaged history is reported when it is re
   const report = await app.waitForLog("record.damaged");
   expect(report.conversation).toBe(`${world.telegram.connectionId}/1`);
   expect(await damagedCount()).toBe(1);
-  expect(
-    await readChatText(world.dataDir, world.telegram.connectionId, "1"),
-  ).toContain("[not a header\n  lost?");
+  const text = await Bun.file(
+    join(world.dataDir, world.telegram.connectionId, "1", "chat.txt"),
+  ).text();
+  expect(text).toContain("[not a header\n  lost?");
 });
 
 test("§4 an operator edit to a chat folder applies at the next turn without a restart", async () => {
@@ -104,18 +102,14 @@ test("§4 an operator edit to a chat folder applies at the next turn without a r
       (e) => e.tag === "turn",
     ),
   );
-  const files = await chatFiles(
+  const file = join(
     world.dataDir,
     world.telegram.connectionId,
     "42",
+    "chat.txt",
   );
-  const [name = "", text = ""] =
-    Object.entries(files).find(([, content]) => content.includes("  First")) ??
-    [];
-  await Bun.write(
-    join(chatDir(world.dataDir, world.telegram.connectionId, "42"), name),
-    text.replace("  First", "  Edited by an operator"),
-  );
+  const text = await Bun.file(file).text();
+  await Bun.write(file, text.replace("  First", "  Edited by an operator"));
 
   world.telegram.push(42, { text: "Second" });
   await waitUntil(() => world.telegram.sent.length === 2);
@@ -167,19 +161,22 @@ test("§4 with the recent-history setting switched off, the model sees messages 
   );
 });
 
-test("§4 by default, the model sees only the latest month, and the chat files and attachments stay complete", async () => {
+test("§4 by default, the model sees only the latest month, and the record and attachments stay complete", async () => {
   const folder = await startWithOldHistory();
   expect(visible(world.llm.mainRequests()[0]!)).toEqual([
     ["user", "Recent question"],
     ["user", "Hi"],
   ]);
-  const text = await readChatText(
+  const record = await readChat(
     world.dataDir,
     world.telegram.connectionId,
     "42",
   );
-  expect(text).toContain("  Old question");
-  expect(text).toContain("  Old answer");
+  expect(record.map((e) => e.text).slice(0, 3)).toEqual([
+    "Old question",
+    "Old answer",
+    "Recent question",
+  ]);
   expect(await Bun.file(join(folder, "attachments", "old.jpg")).text()).toBe(
     "image bytes",
   );
@@ -240,48 +237,4 @@ test("§6 a send that was on its way at restart stays uncertain and is not sent 
       : undefined;
   });
   expect(agent.map((e) => e.meta.delivery)).toEqual(["uncertain", "sent"]);
-});
-
-const oldMonth = `[2020-01-15T10:00:00.000Z] customer {"ref":"2020-1"}
-  A question from long ago
-`;
-
-test("§4 the history is one chat file per UTC month, and each entry goes into the file of its month", async () => {
-  world = await createWorld();
-  const connection = world.telegram.connectionId;
-  await writeChat(world.dataDir, connection, "42", oldMonth);
-  await world.start();
-  world.telegram.push(42, { text: "Hi" });
-  await waitUntil(() => world.telegram.sent.length);
-  const late = Math.floor(Date.parse("2020-01-20T10:00:00Z") / 1000);
-  world.telegram.push(42, { text: "Late" }, late);
-  await waitUntil(() => world.telegram.sent.length === 2);
-
-  const files = await chatFiles(world.dataDir, connection, "42");
-  const month = new Date().toISOString().slice(0, 7);
-  expect(Object.keys(files)).toEqual(["2020-01.txt", `${month}.txt`]);
-  expect(files["2020-01.txt"]).toStartWith(
-    `${oldMonth}\n[2020-01-20T10:00:00.999Z] customer `,
-  );
-  expect(files["2020-01.txt"]).toEndWith("\n  Late\n");
-  expect(files[`${month}.txt`]).toContain("  Hi\n");
-  expect(files[`${month}.txt`]).toContain("  Hello from the agent.\n");
-});
-
-test("§4 with the recent-history limit, a turn reads no chat file older than the latest month", async () => {
-  world = await createWorld();
-  const connection = world.telegram.connectionId;
-  await Bun.write(
-    join(chatDir(world.dataDir, connection, "42"), "2020-01.txt"),
-    "[not a header\n",
-  );
-  const app = await world.start();
-  world.telegram.push(42, { text: "Hi" });
-  await waitUntil(() => world.telegram.sent.length);
-  expect(app.logs.map((l) => l.event)).not.toContain("record.damaged");
-  await app.stop();
-
-  const full = await world.start({ AGENT_RECENT_HISTORY: "false" });
-  world.telegram.push(42, { text: "Again" });
-  await full.waitForLog("record.damaged");
 });

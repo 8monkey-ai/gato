@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { readdir, utimes } from "node:fs/promises";
+import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -138,11 +138,7 @@ test("§8 a chat whose latest activity is older than the longest milestone gets 
     },
     {},
     "telegram",
-    async (folder) => {
-      const chat = join(folder, "2", "chat");
-      for (const name of await readdir(chat))
-        await utimes(join(chat, name), old, old);
-    },
+    (folder) => utimes(join(folder, "2", "chat.txt"), old, old),
   );
   await waitUntil(() => world.telegram.sent.length, 3000);
   await Bun.sleep(400);
@@ -175,22 +171,4 @@ test("§8 a restart does not repeat a committed attempt", async () => {
   await startWith({ "35": committed });
   await Bun.sleep(800);
   expect(world.llm.requests).toHaveLength(0);
-});
-
-test("§4 a nudge check reads no chat file older than the longest milestone", async () => {
-  const app = await startWith(
-    { "10": stalled(10, 1), "35": stalled(36, 30) },
-    {},
-    "telegram",
-    (folder) =>
-      Bun.write(
-        join(folder, "10", "chat", "2020-01.txt"),
-        "[not a header\n",
-      ).then(() => undefined),
-  );
-  await waitUntil(() => world.telegram.sent.length, 3000);
-  await Bun.sleep(400);
-
-  expect(world.telegram.sent.map((s) => s.chat_id)).toEqual(["35"]);
-  expect(app.logs.map((l) => l.event)).not.toContain("record.damaged");
 });

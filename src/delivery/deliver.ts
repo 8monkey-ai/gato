@@ -82,12 +82,15 @@ function addAgentEntry(
   { conversation, turn }: Options,
   fields: Partial<MessageEntry>,
 ) {
-  return conversation.append({
-    kind: "message",
-    role: "agent",
-    at: new Date().toISOString(),
-    turn,
-    ...fields,
+  return conversation.lock(new Date(), async (edit) => {
+    edit.add({
+      kind: "message",
+      role: "agent",
+      at: new Date().toISOString(),
+      turn,
+      ...fields,
+    });
+    await edit.save();
   });
 }
 
