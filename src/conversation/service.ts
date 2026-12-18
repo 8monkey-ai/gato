@@ -14,6 +14,7 @@ export function createConversationService(
   const background = new Set<Promise<void>>();
 
   const receive = async (connection: Connection, message: IncomingMessage) => {
+    const arrivedAt = Date.now();
     const conversation = store.get(connection.id, message.contact);
     const entry = await record(conversation, message, () => {
       if (message.role === "customer") turns.interrupt(conversation);
@@ -27,7 +28,7 @@ export function createConversationService(
     });
     const followUp = ensureFiles(conversation, connection, entry).then(() => {
       if (message.role === "customer")
-        turns.request(conversation, connection, "customer");
+        turns.request(conversation, connection, "customer", arrivedAt);
     });
     background.add(followUp);
     void followUp.finally(() => background.delete(followUp));

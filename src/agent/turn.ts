@@ -14,6 +14,7 @@ export function createTurnRunner(deps: AgentDeps) {
     conversation: Conversation,
     connection: Connection,
     trigger: Trigger,
+    pacingFrom: number,
     interruption: AbortSignal,
   ) => {
     const started = new Date();
@@ -32,7 +33,7 @@ export function createTurnRunner(deps: AgentDeps) {
       connection,
       turn: id,
       msPerWord: deps.config.delivery.msPerWord,
-      startedAt: started.getTime(),
+      pacingFrom,
       signal: budget.signal,
     });
     const model = (modelId: string, callType: string) =>
