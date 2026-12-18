@@ -133,17 +133,14 @@ async function finish(
 ) {
   const level = isFailure(outcome) ? "error" : "info";
   log[level]("turn.ended", { ...where, outcome, detail });
-  await turn.conversation.lock(async (edit) => {
-    edit.add({
-      kind: "turn",
-      at: new Date().toISOString(),
-      turn: turn.id,
-      trigger: turn.trigger,
-      outcome,
-      started: started.toISOString(),
-      text: detail,
-    });
-    await edit.save();
+  await turn.conversation.append({
+    kind: "turn",
+    at: new Date().toISOString(),
+    turn: turn.id,
+    trigger: turn.trigger,
+    outcome,
+    started: started.toISOString(),
+    text: detail,
   });
   if (turn.trigger !== "customer" || !isFailure(outcome)) return;
   if (stopped === "uncertain" || !turn.connection.handoff) return;

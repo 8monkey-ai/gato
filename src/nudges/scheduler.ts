@@ -70,7 +70,7 @@ async function check(deps: Deps) {
       connection.id,
       since,
     ))
-      await attempt(deps, connection, conversation);
+      await attempt(deps, connection, conversation, new Date(since));
   }
 }
 
@@ -78,16 +78,17 @@ async function attempt(
   deps: Deps,
   connection: Connection,
   conversation: Conversation,
+  since: Date,
 ) {
   const where = { connection: connection.id, contact: conversation.contact };
   try {
     if (
-      !isDue(await conversation.read(), deps.config) ||
+      !isDue(await conversation.read(since), deps.config) ||
       deps.service.isBusy(conversation) ||
       !(await connection.isAgentOwned(conversation.contact))
     )
       return;
-    const noted = await conversation.lock(async (edit) => {
+    const noted = await conversation.lock(since, async (edit) => {
       if (!isDue(edit, deps.config) || deps.service.isBusy(conversation))
         return false;
       edit.add({

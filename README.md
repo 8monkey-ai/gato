@@ -44,36 +44,36 @@ All configuration is in environment variables. Invalid values stop the startup w
 
 ### Harness
 
-| Variable                           | Default                        | Meaning                                                                                                                       |
-| ---------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `CONVERSATIONS_DIR`                | (required)                     | The data folder. It must exist and be writable.                                                                               |
-| `SKILLS_DIR`                       | (required)                     | The mounted skills checkout.                                                                                                  |
-| `PROMPTS_DIR`                      | (the built-in prompts)         | A mounted prompts folder. It replaces all built-in prompts, so it must contain each file of `prompts/`.                       |
-| `AGENT_COUNTRY`                    | (required)                     | `MY` or `PH`.                                                                                                                 |
-| `AGENT_TIMEZONE`                   | `UTC`                          | IANA timezone for today's date, summaries, the recent-history window, and nudge hours.                                        |
-| `AGENT_RECENT_HISTORY`             | `true`                         | The agent sees only the messages of the latest calendar month. `false` shows all. `chat.txt` and attachments stay complete.   |
-| `HTTP_PORT`                        | `3000`                         | Port for webhooks and `/health`.                                                                                              |
-| `OPENROUTER_API_KEY`               | (required)                     | OpenRouter key.                                                                                                               |
-| `OPENROUTER_BASE_URL`              | `https://openrouter.ai/api/v1` | OpenRouter API address.                                                                                                       |
-| `AGENT_MODEL`                      | (required)                     | Base conversation model. Each model setting can end with a reasoning effort, for example `openai/gpt-5:high`.                 |
-| `SUMMARY_MODEL`                    | `AGENT_MODEL`                  | Model for contact summaries.                                                                                                  |
-| `IMAGE_PREPARATION_MODEL`          | (none)                         | Model that describes images. Without it, images go to the main call.                                                          |
-| `DOCUMENT_PREPARATION_MODEL`       | (none)                         | Model that reads documents. Without it, documents go to the main call.                                                        |
-| `AUDIO_PREPARATION_MODEL`          | (none)                         | Speech-to-text (transcription) model, for example `openai/whisper-large-v3`. Without it, audio goes to the main call.         |
-| `TURN_TIMEOUT_SECONDS`             | `120`                          | Maximum time of one turn.                                                                                                     |
-| `TURN_MAX_MODEL_CALLS`             | `12`                           | Maximum model calls of one turn, including summary, preparation, tool rounds, and retries.                                    |
-| `DELIVERY_MESSAGE_BOUNDARY`        | `\n\n`                         | Text that separates two messages, for example three vertical bars. `\n` and `\t` are escapes. The agent instructions name it. |
-| `DELIVERY_PACING`                  | `typing`                       | `typing` or `none`.                                                                                                           |
-| `DELIVERY_TYPING_SECONDS_PER_WORD` | `1`                            | Typing pace.                                                                                                                  |
-| `NUDGES_ENABLED`                   | `true`                         | Switches automatic nudges on or off.                                                                                          |
-| `NUDGES_CHECK_INTERVAL_SECONDS`    | `300`                          | Time between two nudge checks.                                                                                                |
-| `NUDGES_MILESTONES_MINUTES`        | `5,35,755,765`                 | Nudge times after the latest real customer message.                                                                           |
-| `NUDGES_PERMITTED_HOURS`           | (all hours)                    | For example `09:00-18:00` in `AGENT_TIMEZONE`. Ranges past midnight are permitted.                                            |
-| `SHUTDOWN_TIMEOUT_SECONDS`         | `30`                           | Time that running turns get to finish after `SIGTERM`.                                                                        |
-| `MCP_SERVERS`                      | (none)                         | Names of MCP servers, for example `crm,stock`.                                                                                |
-| `MCP_<NAME>_URL`                   | (required for each server)     | Streamable HTTP address of the server.                                                                                        |
-| `MCP_<NAME>_BEARER_TOKEN`          | (none)                         | Static bearer token for the server.                                                                                           |
-| `MCP_<NAME>_TOOLS`                 | (none)                         | Permitted tools. The agent sees them by their own names.                                                                      |
+| Variable                           | Default                        | Meaning                                                                                                                         |
+| ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `CONVERSATIONS_DIR`                | (required)                     | The data folder. It must exist and be writable.                                                                                 |
+| `SKILLS_DIR`                       | (required)                     | The mounted skills checkout.                                                                                                    |
+| `PROMPTS_DIR`                      | (the built-in prompts)         | A mounted prompts folder. It replaces all built-in prompts, so it must contain each file of `prompts/`.                         |
+| `AGENT_COUNTRY`                    | (required)                     | `MY` or `PH`.                                                                                                                   |
+| `AGENT_TIMEZONE`                   | `UTC`                          | IANA timezone for today's date, summaries, the recent-history window, and nudge hours.                                          |
+| `AGENT_RECENT_HISTORY`             | `true`                         | The agent sees only the messages of the latest calendar month. `false` shows all. The chat files and attachments stay complete. |
+| `HTTP_PORT`                        | `3000`                         | Port for webhooks and `/health`.                                                                                                |
+| `OPENROUTER_API_KEY`               | (required)                     | OpenRouter key.                                                                                                                 |
+| `OPENROUTER_BASE_URL`              | `https://openrouter.ai/api/v1` | OpenRouter API address.                                                                                                         |
+| `AGENT_MODEL`                      | (required)                     | Base conversation model. Each model setting can end with a reasoning effort, for example `openai/gpt-5:high`.                   |
+| `SUMMARY_MODEL`                    | `AGENT_MODEL`                  | Model for contact summaries.                                                                                                    |
+| `IMAGE_PREPARATION_MODEL`          | (none)                         | Model that describes images. Without it, images go to the main call.                                                            |
+| `DOCUMENT_PREPARATION_MODEL`       | (none)                         | Model that reads documents. Without it, documents go to the main call.                                                          |
+| `AUDIO_PREPARATION_MODEL`          | (none)                         | Speech-to-text (transcription) model, for example `openai/whisper-large-v3`. Without it, audio goes to the main call.           |
+| `TURN_TIMEOUT_SECONDS`             | `120`                          | Maximum time of one turn.                                                                                                       |
+| `TURN_MAX_MODEL_CALLS`             | `12`                           | Maximum model calls of one turn, including summary, preparation, tool rounds, and retries.                                      |
+| `DELIVERY_MESSAGE_BOUNDARY`        | `\n\n`                         | Text that separates two messages, for example three vertical bars. `\n` and `\t` are escapes. The agent instructions name it.   |
+| `DELIVERY_PACING`                  | `typing`                       | `typing` or `none`.                                                                                                             |
+| `DELIVERY_TYPING_SECONDS_PER_WORD` | `1`                            | Typing pace.                                                                                                                    |
+| `NUDGES_ENABLED`                   | `true`                         | Switches automatic nudges on or off.                                                                                            |
+| `NUDGES_CHECK_INTERVAL_SECONDS`    | `300`                          | Time between two nudge checks.                                                                                                  |
+| `NUDGES_MILESTONES_MINUTES`        | `5,35,755,765`                 | Nudge times after the latest real customer message.                                                                             |
+| `NUDGES_PERMITTED_HOURS`           | (all hours)                    | For example `09:00-18:00` in `AGENT_TIMEZONE`. Ranges past midnight are permitted.                                              |
+| `SHUTDOWN_TIMEOUT_SECONDS`         | `30`                           | Time that running turns get to finish after `SIGTERM`.                                                                          |
+| `MCP_SERVERS`                      | (none)                         | Names of MCP servers, for example `crm,stock`.                                                                                  |
+| `MCP_<NAME>_URL`                   | (required for each server)     | Streamable HTTP address of the server.                                                                                          |
+| `MCP_<NAME>_BEARER_TOKEN`          | (none)                         | Static bearer token for the server.                                                                                             |
+| `MCP_<NAME>_TOOLS`                 | (none)                         | Permitted tools. The agent sees them by their own names.                                                                        |
 
 A reasoning effort is `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`. A model setting without an effort uses the default of the gateway.
 
@@ -104,7 +104,7 @@ In respond.io, add two webhooks, "New Incoming Message" and "New Outgoing Messag
 
 Each conversation has the folder `<CONVERSATIONS_DIR>/<connection>/<contact>/`, for example `telegram-123456/987654/` or `respondio-main/42/`.
 
-- `chat.txt` is the record in sent-time order. Each entry is a header line and an indented body:
+- `chat/<YYYY-MM>.txt` is the record of one calendar month in UTC, for example `chat/2026-01.txt`, in sent-time order. Each entry is in the file of the month of its time, also when it arrives late. Each entry is a header line and an indented body:
 
   ```text
   [2026-01-05T10:00:00.000Z] customer {"ref":"m1","attachments":[{"kind":"image","source":"…","file":"attachments/1a2b3c4d-photo.jpg"}]}
@@ -125,7 +125,7 @@ Edit a chat folder only while no work on that chat is in progress. The next oper
 
 To import history, create chat folders in this format. Imported messages do not start replies, but imported chats can receive nudges.
 
-The harness keeps lines that it cannot read unchanged. The log event `record.damaged` names chats with unreadable entries.
+The harness keeps lines that it cannot read unchanged. The log event `record.damaged` names chats with unreadable entries in the chat files that it read.
 
 ## Skills checkout
 
@@ -133,7 +133,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 
 ## Operations
 
-- `GET /health` returns `200` when the harness is ready. The response lists the connections, the damaged conversation count, and the nudge state (`reconciling`, `ready`, or `disabled`). The count includes only conversations found damaged on their latest read since startup.
+- `GET /health` returns `200` when the harness is ready. The response lists the connections, the damaged conversation count, and the nudge state (`reconciling`, `ready`, or `disabled`). The count includes only conversations found damaged on their latest read since startup, in the chat files of that read.
 - Each chat-completions model call sends the request field `metadata` with `call_type` (`message`, `nudge`, `summary`, or `preparation`) and `contact_id`, so that the gateway can show them for observability. The audio transcription call sends no `metadata`, because the OpenRouter transcription endpoint has no such field.
 - Logs are JSON lines on standard output. They contain identifiers of connections, contacts, messages, and turns, but no message text. Configured secrets are replaced with `[secret]`.
 - On `SIGTERM`, the harness stops new work. respond.io notifications get `503`, so that respond.io sends them again later. Running turns can finish until `SHUTDOWN_TIMEOUT_SECONDS`. Then they stop, and the record keeps what was sent.
@@ -144,7 +144,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 
 - Telegram bots cannot see messages that people send from other accounts. The Telegram record has the customer messages and the messages of the bot.
 - Telegram uses long polling (`getUpdates`), so the harness needs no public address for Telegram. A Telegram update is confirmed only after the harness saved it. A bot that has a webhook cannot use long polling.
-- Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in `chat.txt`, and the agent gets no handoff tool.
+- Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in the chat files, and the agent gets no handoff tool.
 - respond.io has no typing indicator. Pacing still applies.
 - respond.io gives no assignment in a form that the harness can watch without more events, so the harness asks respond.io for the assignee before each turn and each nudge.
 - The respond.io messaging channel can have a lower text limit than the harness knows. The harness splits respond.io text at 2000 characters and Telegram text at 4096 characters.
@@ -159,8 +159,9 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 - The harness does not limit the arguments of MCP tools, and it offers every permitted tool on every connection. A tool can reach every record that its server token can reach, for example every contact. Permit only the tools whose reach the deployment accepts.
 - Model gateways refuse a request that ends with an assistant message. When the visible history ends with messages from the agent or the team, for example because a customer message arrived late, the turn adds the private user-side note from the `continue.txt` prompt after them. The history keeps its order, and the note is not recorded as a customer message.
 - A deliberate skip is a reply with no text. The turn outcome is `skipped` with an explanation.
-- After a restart, the harness does not resume unfinished turns. When it next reads a chat, it changes any `sending` entries to `uncertain`.
+- After a restart, the harness does not resume unfinished turns. When it next reads the chat file of a `sending` entry, it changes the entry to `uncertain`.
 - The data folder can be a bucket mount, for example a Supabase Storage bucket mounted by rclone with a write cache. Each save then reaches the bucket about 1 second after the harness writes it. If the VM disk is lost in that second, the change is lost. A restart loses nothing. So on a bucket mount, "saved before acknowledging receipt" (`SPECS.md` §1) means saved on the VM disk.
+- The record has one chat file for each calendar month in UTC. With the recent-history limit, a turn reads at most two chat files, and a nudge check reads one or two. Daily files make many small files, and yearly files make each turn read up to one year of history. UTC months keep each entry in the same file when `AGENT_TIMEZONE` changes. To find a repeated notification or an echo, the harness also reads the day before the time of an incoming message.
 - Nudges make at most one attempt for each conversation in each check, and agent messages and agent notes, including the "Nudge" note, are the agent activity. These rules are fixed.
-- A nudge check skips a chat when its `chat.txt` has not changed within the longest milestone. Tools that write chat folders, for example an importer, must set the modification time of `chat.txt` to the time of its latest entry. Otherwise, nudge checks read each of these chats until the longest milestone has passed. On a bucket mount, the modification time is always the upload time, so nudge checks read each imported chat until the longest milestone has passed after the upload.
+- A nudge check skips a chat when no chat file of the months since the longest milestone has changed within the longest milestone. Tools that write chat folders, for example an importer, must set the modification time of each chat file to the time of its latest entry. Otherwise, nudge checks read each of these chats until the longest milestone has passed. On a bucket mount, the modification time is always the upload time, so nudge checks read each imported chat until the longest milestone has passed after the upload.
 - A chat is not due for a nudge when its latest customer or agent activity is older than the longest milestone (12 hours 45 minutes by default). The harness can miss a nudge if the chat passes this limit between checks.

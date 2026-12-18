@@ -1,14 +1,10 @@
-import { mkdir, opendir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, opendir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { log } from "../log.ts";
-import {
-  type Attachment,
-  type Entry,
-  type MessageEntry,
-  parseChat,
-  serializeChat,
-} from "./chat-file.ts";
+import type { Attachment, Entry, MessageEntry } from "./chat-file.ts";
+import { hasChangedSince, openMonthlyChat } from "./monthly-chat.ts";
+import { writeAtomic } from "./write-atomic.ts";
 
 export type Summary = { at: string; text: string };
 
@@ -36,10 +32,14 @@ export class Conversation {
     return `${this.connection}/${this.contact}`;
   }
 
-  lock<T>(work: (edit: Edit) => T | Promise<T>): Promise<T> {
+  // `since` is the earliest time that the work reads or adds; undefined opens the whole history.
+  lock<T>(
+    since: Date | undefined,
+    work: (edit: Edit) => T | Promise<T>,
+  ): Promise<T> {
     const { locks } = this.shared;
     const result = (locks.get(this.id) ?? Promise.resolve()).then(async () =>
-      work(await this.#open()),
+      work(await this.#open(since)),
     );
     const tail = result.catch(() => undefined);
     locks.set(this.id, tail);
@@ -49,8 +49,15 @@ export class Conversation {
     return result;
   }
 
-  read(): Promise<Chat> {
-    return this.lock(({ entries, damaged }) => ({ entries, damaged }));
+  read(since: Date | undefined): Promise<Chat> {
+    return this.lock(since, ({ entries, damaged }) => ({ entries, damaged }));
+  }
+
+  append(entry: Entry): Promise<void> {
+    return this.lock(new Date(entry.at), async (edit) => {
+      edit.add(entry);
+      await edit.save();
+    });
   }
 
   updateAttachment(
@@ -59,7 +66,7 @@ export class Conversation {
     fields: Partial<Attachment>,
   ) {
     const index = message.attachments?.indexOf(attachment) ?? -1;
-    return this.lock(async (edit) => {
+    return this.lock(new Date(message.at), async (edit) => {
       const stored = edit.entries.find(
         (e) =>
           e.kind === "message" &&
@@ -75,33 +82,15 @@ export class Conversation {
     });
   }
 
-  async #open(): Promise<Edit> {
-    const file = Bun.file(join(this.dir, "chat.txt"));
-    const parsed = (await file.exists())
-      ? parseChat(await file.text())
-      : { entries: [], damaged: 0 };
-    this.#report(parsed.damaged);
-    const entries = parsed.entries.sort((a, b) =>
-      a.at < b.at ? -1 : a.at > b.at ? 1 : 0,
-    );
+  async #open(since: Date | undefined): Promise<Edit> {
+    const chat = await openMonthlyChat(join(this.dir, "chat"), since);
+    this.#report(chat.damaged);
     const save = async () => {
       await mkdir(join(this.dir, "attachments"), { recursive: true });
-      await writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
+      await chat.save();
     };
-    if (markInterruptedSends(entries, this.id)) await save();
-    return {
-      entries,
-      damaged: parsed.damaged > 0,
-      add: (entry) => {
-        let index = entries.length;
-        while (index > 0 && (entries[index - 1]?.at ?? "") > entry.at) index--;
-        entries.splice(index, 0, entry);
-      },
-      remove: (entry) => {
-        entries.splice(entries.indexOf(entry), 1);
-      },
-      save,
-    };
+    if (markInterruptedSends(chat.entries, this.id)) await save();
+    return { ...chat, damaged: chat.damaged > 0, save };
   }
 
   #report(damaged: number) {
@@ -174,17 +163,17 @@ export class ConversationStore {
     return this.#shared.damaged.size;
   }
 
-  // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
     const changed: Conversation[] = [];
     for await (const item of await opendir(dir).catch(() => [])) {
       if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      const modified = await stat(join(dir, item.name, "chat.txt")).then(
-        (s) => s.mtimeMs,
-        () => 0,
-      );
-      if (modified >= time) changed.push(this.get(connection, item.name));
+      if (
+        await hasChangedSince(join(dir, item.name, "chat"), time).catch(
+          () => false,
+        )
+      )
+        changed.push(this.get(connection, item.name));
     }
     return changed;
   }
@@ -211,12 +200,6 @@ function parseSummary(content: string): Summary | undefined {
   return at && !Number.isNaN(at.getTime())
     ? { at: at.toISOString(), text: match[2] ?? "" }
     : undefined;
-}
-
-async function writeAtomic(path: string, content: string) {
-  const temporary = `${path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
-  await Bun.write(temporary, content);
-  await rename(temporary, path);
 }
 
 function safeFileName(name: string): string {
