@@ -45,17 +45,36 @@ export type Turn = {
   delivery: ReturnType<typeof createDelivery>;
 };
 
-export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
-  const { config } = deps;
-  const { conversation, connection, budget } = turn;
-  const [{ prompts, problems }, instructions] = await Promise.all([
+type Inputs = Awaited<ReturnType<typeof loadInputs>>;
+
+export async function loadInputs(config: Config, conversation: Conversation) {
+  const now = new Date();
+  const [loaded, instructions, { entries }] = await Promise.all([
     loadPrompts(config.promptsDir),
     loadInstructions(config.skillsDir, config.country),
+    // The summary source is also the latest month.
+    conversation.read(
+      config.recentHistoryOnly
+        ? latestMonthStart(now, config.timezone)
+        : new Date(0),
+    ),
   ]);
+  return { ...loaded, instructions, entries, now };
+}
+
+export async function generate(
+  deps: AgentDeps,
+  turn: Turn,
+  loading: Promise<Inputs>,
+): Promise<boolean> {
+  const { config } = deps;
+  const { conversation, connection, budget } = turn;
+  const inputs = await loading;
+  const { prompts, problems, instructions } = inputs;
   reportProblems("prompts.problems", problems);
   reportProblems("skills.problems", instructions.problems);
   const [messages, tools] = await Promise.allSettled([
-    turnMessages(config, prompts, turn),
+    turnMessages(config, inputs, turn),
     openTools({
       instructions,
       prompts,
@@ -88,15 +107,12 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
   }
 }
 
-async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
+async function turnMessages(
+  config: Config,
+  { prompts, entries, now }: Inputs,
+  turn: Turn,
+) {
   const { conversation, connection, budget } = turn;
-  const now = new Date();
-  // The summary source is also the latest month.
-  const { entries } = await conversation.read(
-    config.recentHistoryOnly
-      ? latestMonthStart(now, config.timezone)
-      : new Date(0),
-  );
   const prepare = createPreparer({
     models: config.models.preparation,
     prompts,

@@ -3,7 +3,7 @@ import { createDelivery } from "../delivery/deliver.ts";
 import { log, redact } from "../log.ts";
 import type { Outcome, Trigger } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
-import { type AgentDeps, generate, type Turn } from "./generate.ts";
+import { type AgentDeps, generate, loadInputs, type Turn } from "./generate.ts";
 import { createBudget, withCallMetadata } from "./models.ts";
 
 type Stopped = "failed" | "uncertain" | undefined;
@@ -24,7 +24,8 @@ export function createTurnRunner(deps: AgentDeps) {
       turn: id,
       trigger,
     };
-    if (!(await isAgentOwned(connection, conversation.contact, where))) return;
+    const owned = await ownedInputs(deps, conversation, connection, where);
+    if (!owned) return;
     log.info("turn.started", where);
     const budget = createBudget(deps.config.turn, interruption);
     const delivery = createDelivery({
@@ -54,9 +55,25 @@ export function createTurnRunner(deps: AgentDeps) {
       model,
       transcriptionModel,
     };
-    const result = await execute(deps, turn, interruption);
+    const result = await execute(deps, turn, owned.inputs, interruption);
     await finish(turn, started, result, where);
   };
+}
+
+// The local reads need no model call, so they run while the channel answers who owns the chat.
+async function ownedInputs(
+  deps: AgentDeps,
+  conversation: Conversation,
+  connection: Connection,
+  where: Record<string, string>,
+) {
+  const inputs = loadInputs(deps.config, conversation);
+  const [owned] = await Promise.all([
+    isAgentOwned(connection, conversation.contact, where),
+    // A failed read fails the turn only when the agent owns the chat.
+    inputs.catch(() => undefined),
+  ]);
+  return owned ? { inputs } : undefined;
 }
 
 async function isAgentOwned(
@@ -77,12 +94,13 @@ async function isAgentOwned(
 async function execute(
   deps: AgentDeps,
   turn: Turn,
+  inputs: ReturnType<typeof loadInputs>,
   interruption: AbortSignal,
 ): Promise<Result> {
   let generated = false;
   let failure: unknown;
   try {
-    generated = await generate(deps, turn);
+    generated = await generate(deps, turn, inputs);
   } catch (error) {
     failure = error;
   }
