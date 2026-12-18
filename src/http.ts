@@ -31,6 +31,8 @@ export function startHttp(
   }
   return Bun.serve({
     port,
+    // Bodies are read before authentication, and platform notifications are small.
+    maxRequestBodySize: 1024 * 1024,
     routes: {
       ...routes,
       "/health": () => {
