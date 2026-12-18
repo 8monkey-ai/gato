@@ -51,7 +51,7 @@ All configuration is in environment variables. Invalid values stop the startup w
 | `PROMPTS_DIR`                      | (the built-in prompts)         | A mounted prompts folder. It replaces all built-in prompts, so it must contain each file of `prompts/`.                       |
 | `AGENT_COUNTRY`                    | (required)                     | `MY` or `PH`.                                                                                                                 |
 | `AGENT_TIMEZONE`                   | `UTC`                          | IANA timezone for today's date, summaries, the recent-history window, and nudge hours.                                        |
-| `AGENT_RECENT_HISTORY`             | `true`                         | The agent sees only the messages of the latest calendar month. `false` shows all. `chat.txt` and attachments stay complete.   |
+| `AGENT_RECENT_HISTORY`             | `true`                         | The agent sees only the messages of the latest calendar month. `false` shows all. The record and attachments stay complete.   |
 | `HTTP_PORT`                        | `3000`                         | Port for webhooks and `/health`.                                                                                              |
 | `OPENROUTER_API_KEY`               | (required)                     | OpenRouter key.                                                                                                               |
 | `OPENROUTER_BASE_URL`              | `https://openrouter.ai/api/v1` | OpenRouter API address.                                                                                                       |
@@ -104,7 +104,7 @@ In respond.io, add two webhooks, "New Incoming Message" and "New Outgoing Messag
 
 Each conversation has the folder `<CONVERSATIONS_DIR>/<connection>/<contact>/`, for example `telegram-123456/987654/` or `respondio-main/42/`.
 
-- `chat.txt` is the record in sent-time order. Each entry is a header line and an indented body:
+- `chat.txt` is the recent record in sent-time order. Each entry is a header line and an indented body:
 
   ```text
   [2026-01-05T10:00:00.000Z] customer {"ref":"m1","attachments":[{"kind":"image","source":"…","file":"attachments/1a2b3c4d-photo.jpg"}]}
@@ -118,14 +118,19 @@ Each conversation has the folder `<CONVERSATIONS_DIR>/<connection>/<contact>/`, 
 
   Entry types: `customer`, `operator`, `workflow`, `agent` (messages), `note` (internal notes such as "Nudge" and handoff reasons), `tool` (tool requests and results), and `turn` (turn outcomes). Delivery states are `sending`, `sent`, `confirmed`, `uncertain`, `failed`, and `unsent`. Saved preparation results are in the `prepared` field of their attachment.
 
+- `history/<YYYY-MM>.txt` has the older entries of one UTC month, in the same format. The harness ignores a history file for a month that `chat.txt` holds.
 - `attachments/` has the original files.
 - `summary.txt` has `Summarized at: <time>`, an empty line, and the summary.
 
+`chat.txt` holds the entries from the start of the UTC month that contains the time 32 days ago. Thus it holds 32 to 63 days. At each save, the harness moves older entries into their history files, and it saves a delayed message for an older month into that month's file. A history file is not written again after that, except for delayed messages and changes to its own entries. A `chat.txt` that holds all the history is valid: the next save of that chat moves its old months.
+
+Why monthly files: a turn uses the latest calendar month, and so does its summary. This is always less than 32 days, so a turn reads only `chat.txt`. Daily or weekly files would make many small files, and yearly files would make a turn read up to a year of history that it does not use. A nudge check and the recording of a message also read only `chat.txt`. Only a turn with `AGENT_RECENT_HISTORY=false` reads all history files, and only a delayed message older than 32 days or the attachment of such a message reads the file of its month.
+
 Edit a chat folder only while no work on that chat is in progress. The next operation on that chat uses the edit without a restart.
 
-To import history, create chat folders in this format. Imported messages do not start replies, but imported chats can receive nudges.
+To import history, create chat folders in this format. An importer can write all history into `chat.txt`. Imported messages do not start replies, but imported chats can receive nudges.
 
-The harness keeps lines that it cannot read unchanged. The log event `record.damaged` names chats with unreadable entries.
+The harness keeps lines that it cannot read unchanged. The log event `record.damaged` names chats with unreadable entries. A damaged entry in a history file is reported only when an operation reads that file.
 
 ## Skills checkout
 
@@ -144,7 +149,7 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 
 - Telegram bots cannot see messages that people send from other accounts. The Telegram record has the customer messages and the messages of the bot.
 - Telegram uses long polling (`getUpdates`), so the harness needs no public address for Telegram. A Telegram update is confirmed only after the harness saved it. A bot that has a webhook cannot use long polling.
-- Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in `chat.txt`, and the agent gets no handoff tool.
+- Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in the chat folder, and the agent gets no handoff tool.
 - respond.io has no typing indicator. Pacing still applies.
 - respond.io gives no assignment in a form that the harness can watch without more events, so the harness asks respond.io for the assignee before each turn and each nudge.
 - The respond.io messaging channel can have a lower text limit than the harness knows. The harness splits respond.io text at 2000 characters and Telegram text at 4096 characters.
@@ -161,8 +166,9 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 - A deliberate skip is a reply with no text. The turn outcome is `skipped` with an explanation.
 - After a restart, the harness does not resume unfinished turns. When it next reads a chat, it changes any `sending` entries to `uncertain`.
 - The data folder can be a bucket mount, for example a Supabase Storage bucket mounted by rclone with a write cache. Each save then reaches the bucket about 1 second after the harness writes it. If the VM disk is lost in that second, the change is lost. A restart loses nothing. So on a bucket mount, "saved before acknowledging receipt" (`SPECS.md` §1) means saved on the VM disk.
-- On a bucket mount, each file operation is a request to the bucket. Each operation on a chat reads `chat.txt` one time and writes the full file for each change. A turn reads each attachment that it sends to a model one time. A nudge check reads the modification time of each `chat.txt` of a connection, with 32 requests at the same time, and then examines the changed chats, with 8 chats at the same time.
+- On a bucket mount, each file operation is a request to the bucket. Each operation on a chat reads `chat.txt` and the history files that it uses one time, and for each change it writes each changed file in full. A turn reads each attachment that it sends to a model one time. A nudge check reads the modification time of each `chat.txt` of a connection, with 32 requests at the same time, and then examines the changed chats, with 8 chats at the same time.
 - Nudges make at most one attempt for each conversation in each check, and agent messages and agent notes, including the "Nudge" note, are the agent activity. These rules are fixed.
+- A save writes the history files first and `chat.txt` after them. If the process stops between these writes, the moved entries are in both files. The harness then reads each of them once, and the next save removes them from `chat.txt`. The harness finds these copies by their full text, so two entries with the same time and the same content in a history file and in `chat.txt` count as one.
 - A nudge check skips a chat when its `chat.txt` has not changed within the longest milestone. Tools that write chat folders, for example an importer, must set the modification time of `chat.txt` to the time of its latest entry. Otherwise, nudge checks read each of these chats until the longest milestone has passed. On a bucket mount, the modification time is always the upload time, so nudge checks read each imported chat until the longest milestone has passed after the upload.
-- A nudge check reads `chat.txt` back from its end only to the latest customer message, and it does not change the file. Before it starts a nudge, the harness reads the whole chat again. This check trusts the sent-time order of `chat.txt`. If an edit puts entries out of order near the end of the file, a nudge can come late or not at all until the harness saves that chat again. The edit cannot cause a wrong nudge.
+- A nudge check reads `chat.txt` back from its end only to the latest customer message, and it does not change the file. Before it starts a nudge, the harness reads all of `chat.txt` again. This check trusts the sent-time order of `chat.txt`. If an edit puts entries out of order near the end of the file, a nudge can come late or not at all until the harness saves that chat again. The edit cannot cause a wrong nudge.
 - A chat is not due for a nudge when its latest customer or agent activity is older than the longest milestone (12 hours 45 minutes by default). The harness can miss a nudge if the chat passes this limit between checks.

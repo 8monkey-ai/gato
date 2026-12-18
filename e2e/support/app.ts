@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -128,14 +128,24 @@ export type ChatEntry = {
   text?: string;
 };
 
+// The whole record: the history files of the old months, then chat.txt.
 export async function readChat(
   dataDir: string,
   connection: string,
   contact: string,
 ): Promise<ChatEntry[]> {
-  const file = Bun.file(join(dataDir, connection, contact, "chat.txt"));
-  if (!(await file.exists())) return [];
-  return (await file.text())
+  const folder = join(dataDir, connection, contact);
+  const history = (await readdir(join(folder, "history")).catch(() => []))
+    .sort()
+    .map((name) => join("history", name));
+  const texts = await Promise.all(
+    [...history, "chat.txt"].map(async (name) => {
+      const file = Bun.file(join(folder, name));
+      return (await file.exists()) ? file.text() : "";
+    }),
+  );
+  return texts
+    .join("\n")
     .split(/\n(?=\[)/)
     .filter((block) => block.trim())
     .map((block) => {

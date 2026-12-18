@@ -1,4 +1,4 @@
-import { open, readdir, rename, stat, unlink } from "node:fs/promises";
+import { open, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import pLimit from "p-limit";
@@ -6,12 +6,14 @@ import pLimit from "p-limit";
 import { log } from "../log.ts";
 import {
   type Attachment,
+  byTime,
   type Entry,
   fromLatestHeader,
   type MessageEntry,
   parseChat,
-  serializeChat,
 } from "./chat-file.ts";
+import { openPartitions } from "./partitions.ts";
+import { readText, writeAtomic } from "./text-file.ts";
 
 export type Summary = { at: string; text: string };
 
@@ -39,10 +41,14 @@ export class Conversation {
     return `${this.connection}/${this.contact}`;
   }
 
-  lock<T>(work: (edit: Edit) => T | Promise<T>): Promise<T> {
+  // `since` is the earliest time of the entries that the work uses. Earlier entries can be missing.
+  lock<T>(
+    work: (edit: Edit) => T | Promise<T>,
+    since = new Date(),
+  ): Promise<T> {
     const { locks } = this.shared;
     const result = (locks.get(this.id) ?? Promise.resolve()).then(async () =>
-      work(await this.#open()),
+      work(await this.#open(since)),
     );
     const tail = result.catch(() => undefined);
     locks.set(this.id, tail);
@@ -52,8 +58,8 @@ export class Conversation {
     return result;
   }
 
-  read(): Promise<Chat> {
-    return this.lock(({ entries, damaged }) => ({ entries, damaged }));
+  read(since?: Date): Promise<Chat> {
+    return this.lock(({ entries, damaged }) => ({ entries, damaged }), since);
   }
 
   // Activity before the latest customer message cannot make a chat due, so a nudge check reads only the rest.
@@ -66,7 +72,7 @@ export class Conversation {
     const parsed = parseChat(tail);
     return parsed.damaged
       ? this.read()
-      : { entries: sortByTime(parsed.entries), damaged: false };
+      : { entries: parsed.entries.sort(byTime), damaged: false };
   }
 
   updateAttachment(
@@ -88,21 +94,19 @@ export class Conversation {
       if (!target) return;
       Object.assign(target, fields);
       await edit.save();
-    });
+    }, new Date(message.at));
   }
 
-  async #open(): Promise<Edit> {
-    const parsed = parseChat(
-      (await readIfExists(join(this.dir, "chat.txt"))) ?? "",
-    );
-    this.#report(parsed.damaged);
-    const entries = sortByTime(parsed.entries);
-    const save = () =>
-      writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
+  async #open(since: Date): Promise<Edit> {
+    const record = await openPartitions(this.dir, since);
+    const { entries } = record;
+    const damaged = entries.filter((e) => e.kind === "damaged").length;
+    this.#report(damaged);
+    const save = () => record.save(entries);
     if (markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
-      damaged: parsed.damaged > 0,
+      damaged: damaged > 0,
       add: (entry) => {
         let index = entries.length;
         while (index > 0 && (entries[index - 1]?.at ?? "") > entry.at) index--;
@@ -139,7 +143,7 @@ export class Conversation {
   }
 
   async readSummary(): Promise<Summary | undefined> {
-    const content = await readIfExists(join(this.dir, "summary.txt"));
+    const content = await readText(join(this.dir, "summary.txt"));
     return content === undefined ? undefined : parseSummary(content);
   }
 
@@ -183,7 +187,7 @@ export class ConversationStore {
     return this.#shared.damaged.size;
   }
 
-  // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
+  // chat.txt holds the latest entries, and a save that changes it renews it, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
     const contacts = (
@@ -217,9 +221,6 @@ function markInterruptedSends(entries: Entry[], conversation: string) {
   return interrupted.length > 0;
 }
 
-const sortByTime = (entries: Entry[]) =>
-  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-
 // Reads back from the end in growing steps, so the cost follows the length of the tail and not of the file.
 // The open handle keeps the file that it opened, so an atomic save during the read cannot mix two versions.
 async function readFromLatestHeader(path: string, tag: string) {
@@ -249,22 +250,6 @@ function parseSummary(content: string): Summary | undefined {
   return at && !Number.isNaN(at.getTime())
     ? { at: at.toISOString(), text: match[2] ?? "" }
     : undefined;
-}
-
-async function readIfExists(path: string) {
-  try {
-    return await Bun.file(path).text();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-// Bun.write creates missing folders, so a new chat needs no separate mkdir.
-async function writeAtomic(path: string, content: string) {
-  const temporary = `${path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
-  await Bun.write(temporary, content);
-  await rename(temporary, path);
 }
 
 function safeFileName(name: string): string {

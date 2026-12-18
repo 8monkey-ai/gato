@@ -9,7 +9,7 @@ import {
 
 import type { Connection } from "../channels/channel.ts";
 import type { Config } from "../config.ts";
-import { latestMonth } from "../conversation/history.ts";
+import { latestMonth, latestMonthStart } from "../conversation/history.ts";
 import type { createDelivery } from "../delivery/deliver.ts";
 import { createPartSplitter } from "../delivery/parts.ts";
 import { log, redact, reportProblems } from "../log.ts";
@@ -83,7 +83,13 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
 
 async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
   const { conversation, connection, budget } = turn;
-  const { entries } = await conversation.read();
+  const now = new Date();
+  // The summary source is also the latest month.
+  const { entries } = await conversation.read(
+    config.recentHistoryOnly
+      ? latestMonthStart(now, config.timezone)
+      : new Date(0),
+  );
   const summary = await contactSummary(conversation, entries, {
     model: turn.model(config.models.summary, "summary"),
     prompt: prompts.summary,
@@ -101,7 +107,7 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
   const messages = await buildContext(
     conversation,
     config.recentHistoryOnly
-      ? latestMonth(entries, new Date(), config.timezone)
+      ? latestMonth(entries, now, config.timezone)
       : entries,
     connection,
     prepare,

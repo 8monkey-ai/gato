@@ -50,6 +50,8 @@ function record(
   message: IncomingMessage,
   onNew: () => void,
 ) {
+  // A repeated notification or an echo is near the time of the message that it repeats.
+  const since = new Date(message.at.getTime() - 24 * 60 * 60 * 1000);
   return conversation.lock(async (edit) => {
     const echo =
       edit.entries.find((e) => isMessage(e) && e.ref === message.ref) ??
@@ -76,7 +78,7 @@ function record(
       throw error;
     });
     return entry;
-  });
+  }, since);
 }
 
 function toEntry(message: IncomingMessage): MessageEntry {

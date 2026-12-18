@@ -147,7 +147,7 @@ describe("ConversationStore files", () => {
       edit.add({
         kind: "note",
         author: "agent",
-        at: "2026-01-05T10:00:00.000Z",
+        at: new Date().toISOString(),
         text: "Nudge",
       });
       return edit.save();

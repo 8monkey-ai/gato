@@ -70,7 +70,8 @@ async function check(deps: Deps) {
   for (const connection of deps.connections.values()) {
     await pLimit(8).map(
       await deps.store.changedSince(connection.id, since),
-      (conversation) => attempt(deps, connection, conversation),
+      (conversation) =>
+        attempt(deps, connection, conversation, new Date(since)),
     );
   }
 }
@@ -79,6 +80,7 @@ async function attempt(
   deps: Deps,
   connection: Connection,
   conversation: Conversation,
+  since: Date,
 ) {
   const where = { connection: connection.id, contact: conversation.contact };
   try {
@@ -99,7 +101,7 @@ async function attempt(
       });
       await edit.save();
       return true;
-    });
+    }, since);
     if (!noted) return;
     log.info("nudge.started", where);
     await connection
