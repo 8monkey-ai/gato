@@ -19,7 +19,9 @@ type Options = {
 export async function openTools(options: Options): Promise<OpenTools> {
   const external = await Promise.all(
     options.mcpServers.map((server) =>
-      optional(server.name, () => connectMcp(server)),
+      optional(server.name, () =>
+        connectMcp(server, options.conversation.contact),
+      ),
     ),
   );
   const opened = external.filter((tools) => tools !== undefined);
