@@ -9,6 +9,7 @@ import { createConversationService } from "./conversation/service.ts";
 import type { Env } from "./env.ts";
 import { startHttp } from "./http.ts";
 import { log, protectSecret, reportProblems } from "./log.ts";
+import { nudgeWindowMs } from "./nudges/policy.ts";
 import { startNudges } from "./nudges/scheduler.ts";
 import { ConversationStore } from "./record/store.ts";
 import { loadInstructions } from "./skills/skills.ts";
@@ -31,7 +32,10 @@ async function prepare(env: Env) {
     checkModels(config),
     ...mcpServers.map(async (s) => (await connectMcp(s)).close()),
   ]);
-  const store = await ConversationStore.open(config.conversationsDir);
+  const store = await ConversationStore.open(
+    config.conversationsDir,
+    nudgeWindowMs(config.nudges.milestonesMs),
+  );
   const connections = (
     await Promise.all(channels.map((create) => create(env)))
   ).flat();
@@ -79,9 +83,14 @@ async function serve({
   });
   return async () => {
     ready = false;
-    await Promise.all([...connections.map((c) => c.stop()), nudges.stop()]);
+    const nudgesStopped = nudges.stop();
+    await Promise.all(connections.map((c) => c.stop()));
+    // No customer message is saved after the connections stop, so a kill after this write leaves every chat with a customer message on the list.
+    void store.flush();
+    await nudgesStopped;
     await service.stop(config.shutdownMs);
     await server.stop();
+    await store.flush();
   };
 }
 

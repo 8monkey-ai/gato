@@ -13,6 +13,7 @@ import {
   tempDir,
   waitUntil,
   writeChat,
+  writeRecentChats,
 } from "./support/app.ts";
 import {
   lastUserText,
@@ -78,6 +79,9 @@ test("§5 a mounted prompts folder replaces the built-in prompts", async () => {
     "43",
     stalled(36, 30),
   );
+  await writeRecentChats(world.dataDir, {
+    [`${world.telegram.connectionId}/43`]: minutesAgo(0),
+  });
   world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
   await world.start({
     PROMPTS_DIR: await writePrompts(),

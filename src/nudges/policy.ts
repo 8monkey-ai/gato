@@ -1,8 +1,8 @@
 export type Hours = { from: number; to: number };
 
-// A chat whose latest activity is earlier than this time cannot be due a nudge.
-export const windowStart = (milestonesMs: readonly number[], now: number) =>
-  now - Math.max(...milestonesMs);
+// A chat whose latest activity is older than this cannot be due a nudge.
+export const nudgeWindowMs = (milestonesMs: readonly number[]) =>
+  Math.max(...milestonesMs);
 
 export function dueMilestone(
   customerAt: number,
@@ -11,7 +11,7 @@ export function dueMilestone(
   now: number,
 ): number | undefined {
   const latest = Math.max(customerAt, ...activity);
-  if (latest < windowStart(milestonesMs, now)) return undefined;
+  if (latest < now - nudgeWindowMs(milestonesMs)) return undefined;
   const due = milestonesMs
     .map((offset) => customerAt + offset)
     .filter((at) => at <= now && !activity.some((active) => active >= at));

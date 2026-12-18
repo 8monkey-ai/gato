@@ -6,7 +6,7 @@ import { agentActivity, latestCustomerAt } from "../conversation/history.ts";
 import type { ConversationService } from "../conversation/service.ts";
 import { log } from "../log.ts";
 import type { Chat, Conversation, ConversationStore } from "../record/store.ts";
-import { dueMilestone, windowStart, withinHours } from "./policy.ts";
+import { dueMilestone, withinHours } from "./policy.ts";
 
 type Deps = {
   config: Config;
@@ -62,14 +62,10 @@ function isDue({ entries, damaged }: Chat, config: Config) {
 }
 
 async function check(deps: Deps) {
-  const { hours, milestonesMs } = deps.config.nudges;
+  const { hours } = deps.config.nudges;
   if (hours && !withinHours(new Date(), hours, deps.config.timezone)) return;
-  const since = windowStart(milestonesMs, Date.now());
   for (const connection of deps.connections.values()) {
-    for (const conversation of await deps.store.changedSince(
-      connection.id,
-      since,
-    ))
+    for (const conversation of deps.store.recentlyChanged(connection.id))
       await attempt(deps, connection, conversation);
   }
 }

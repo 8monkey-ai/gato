@@ -99,7 +99,7 @@ Files remain in persistent storage after their download links expire. Derived te
 
 ### The lasting conversation record
 
-Conversation data resides in a dedicated folder that can be mounted outside the container. Each continuing chat has its own folder containing a readable, chronological chat.txt, its attachment files, and a summary.txt once a summary has been generated. summary.txt holds the latest dated summary for future turns. All durable state for that chat resides within its folder.
+Conversation data resides in a dedicated folder that can be mounted outside the container. Each continuing chat has its own folder containing a readable, chronological chat.txt, its attachment files, and a summary.txt once a summary has been generated. summary.txt holds the latest dated summary for future turns. All durable state for that chat resides within its folder. The harness also keeps, outside the chat folders, one list of the chats that it saved within the longest nudge milestone, so that nudge checks do not read every chat folder. The list is not part of the record. If it is lost, the chats on it can miss nudges, but no chat data is lost.
 
 The harness stores only facts that it cannot learn again: the record itself, delivery outcomes, attachment preparation results, summaries, and state that no platform holds. It derives other values, such as pending work and the latest customer and agent activity, from the record. It reads state that a platform holds from that platform when needed, and does not store a copy of it. Each stored fact is stored once.
 

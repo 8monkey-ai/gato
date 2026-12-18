@@ -164,6 +164,14 @@ export async function writeChat(
   await Bun.write(join(dataDir, connection, contact, "chat.txt"), content);
 }
 
+// Puts chats on the list of chats that the harness saved recently, with their save times.
+export async function writeRecentChats(
+  dataDir: string,
+  savedAt: Record<string, string>,
+) {
+  await Bun.write(join(dataDir, "recent-chats.json"), JSON.stringify(savedAt));
+}
+
 export const minutesAgo = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
 

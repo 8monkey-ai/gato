@@ -1,11 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 
 import {
+  minutesAgo,
   readChat,
   stalled,
   startApp,
   waitUntil,
   writeChat,
+  writeRecentChats,
 } from "./support/app.ts";
 import { systemText } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
@@ -170,6 +172,9 @@ test("§10 each model call tells the gateway its call type and contact", async (
     "43",
     stalled(36, 30),
   );
+  await writeRecentChats(world.dataDir, {
+    [`${world.telegram.connectionId}/43`]: minutesAgo(0),
+  });
   world.telegram.files.set("p", new Uint8Array([1, 2, 3]));
   await world.start({
     IMAGE_PREPARATION_MODEL: "test/vision",
