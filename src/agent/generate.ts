@@ -54,14 +54,21 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
   ]);
   reportProblems("prompts.problems", problems);
   reportProblems("skills.problems", instructions.problems);
-  const messages = await turnMessages(config, prompts, turn);
-  const tools = await openTools({
-    instructions,
-    prompts,
-    conversation,
-    connection,
-    mcpServers: deps.mcpServers,
-  });
+  const [messages, tools] = await Promise.allSettled([
+    turnMessages(config, prompts, turn),
+    openTools({
+      instructions,
+      prompts,
+      conversation,
+      connection,
+      mcpServers: deps.mcpServers,
+    }),
+  ]);
+  if (messages.status === "rejected") {
+    if (tools.status === "fulfilled") await tools.value.close();
+    throw messages.reason;
+  }
+  if (tools.status === "rejected") throw tools.reason;
   try {
     const result = streamText({
       model: turn.model(
@@ -69,15 +76,15 @@ export async function generate(deps: AgentDeps, turn: Turn): Promise<boolean> {
         turn.trigger === "nudge" ? "nudge" : "message",
       ),
       instructions: systemPrompt(config, prompts, turn, instructions),
-      messages,
-      tools: tools.tools,
+      messages: messages.value,
+      tools: tools.value.tools,
       // The budget stops the turn at the limit and reports it; a lower stop would hide that.
       stopWhen: stepCountIs(config.turn.maxModelCalls + 1),
       abortSignal: budget.signal,
     });
     return await consume(result.stream, turn, config.delivery.boundary);
   } finally {
-    await tools.close();
+    await tools.value.close();
   }
 }
 

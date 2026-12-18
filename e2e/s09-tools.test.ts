@@ -234,3 +234,22 @@ test("§9 an error tool result keeps its text even with structured content", asy
   expect(result).toContain('"isError":true');
   expect(result).toContain("Stock service down");
 });
+
+test("§9 the MCP servers open while the turn prepares its attachments", async () => {
+  world = await createWorld();
+  const { fake, env } = crm();
+  world.telegram.files.set("photo-1", new Uint8Array([137, 80, 78, 71]));
+  await world.start({ ...env, IMAGE_PREPARATION_MODEL: "test/vision" });
+  const atStartup = fake.authorizations.length;
+  world.llm.respond(async (request) => {
+    if (request.stream) return { text: "Nice." };
+    await waitUntil(() => fake.authorizations.length > atStartup, 2000);
+    return { text: "A red cup." };
+  });
+  world.telegram.push(42, {
+    photo: [{ file_id: "photo-1", file_unique_id: "p1", width: 9, height: 9 }],
+  });
+
+  await waitUntil(() => world.telegram.sent.length);
+  expect(world.telegram.sent[0]?.text).toBe("Nice.");
+});
