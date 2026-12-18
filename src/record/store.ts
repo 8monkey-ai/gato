@@ -1,5 +1,7 @@
-import { mkdir, opendir, rename, stat, unlink } from "node:fs/promises";
+import { opendir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
+
+import pMap, { pMapSkip } from "p-map";
 
 import { log } from "../log.ts";
 import {
@@ -76,18 +78,15 @@ export class Conversation {
   }
 
   async #open(): Promise<Edit> {
-    const file = Bun.file(join(this.dir, "chat.txt"));
-    const parsed = (await file.exists())
-      ? parseChat(await file.text())
-      : { entries: [], damaged: 0 };
+    const parsed = parseChat(
+      (await readIfExists(join(this.dir, "chat.txt"))) ?? "",
+    );
     this.#report(parsed.damaged);
     const entries = parsed.entries.sort((a, b) =>
       a.at < b.at ? -1 : a.at > b.at ? 1 : 0,
     );
-    const save = async () => {
-      await mkdir(join(this.dir, "attachments"), { recursive: true });
-      await writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
-    };
+    const save = () =>
+      writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
     if (markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
@@ -116,7 +115,6 @@ export class Conversation {
 
   async writeAttachment(bytes: Uint8Array, name: string): Promise<string> {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
-    await mkdir(join(this.dir, "attachments"), { recursive: true });
     await Bun.write(join(this.dir, file), bytes);
     return file;
   }
@@ -129,12 +127,11 @@ export class Conversation {
   }
 
   async readSummary(): Promise<Summary | undefined> {
-    const file = Bun.file(join(this.dir, "summary.txt"));
-    return (await file.exists()) ? parseSummary(await file.text()) : undefined;
+    const content = await readIfExists(join(this.dir, "summary.txt"));
+    return content === undefined ? undefined : parseSummary(content);
   }
 
   async saveSummary(summary: Summary) {
-    await mkdir(this.dir, { recursive: true });
     await writeAtomic(
       join(this.dir, "summary.txt"),
       `Summarized at: ${summary.at}\n\n${summary.text}\n`,
@@ -177,16 +174,19 @@ export class ConversationStore {
   // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
-    const changed: Conversation[] = [];
-    for await (const item of await opendir(dir).catch(() => [])) {
-      if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      const modified = await stat(join(dir, item.name, "chat.txt")).then(
-        (s) => s.mtimeMs,
-        () => 0,
-      );
-      if (modified >= time) changed.push(this.get(connection, item.name));
-    }
-    return changed;
+    // On a bucket mount, each stat is a request to the bucket, so they run at the same time.
+    return pMap(
+      await opendir(dir).catch(() => []),
+      async (item) => {
+        if (!item.isDirectory() || !safeId.test(item.name)) return pMapSkip;
+        const modified = await stat(join(dir, item.name, "chat.txt")).then(
+          (s) => s.mtimeMs,
+          () => 0,
+        );
+        return modified >= time ? this.get(connection, item.name) : pMapSkip;
+      },
+      { concurrency: 16 },
+    );
   }
 }
 
@@ -213,6 +213,16 @@ function parseSummary(content: string): Summary | undefined {
     : undefined;
 }
 
+async function readIfExists(path: string) {
+  try {
+    return await Bun.file(path).text();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+// Bun.write creates missing folders, so a new chat needs no separate mkdir.
 async function writeAtomic(path: string, content: string) {
   const temporary = `${path}.${crypto.randomUUID().slice(0, 8)}.tmp`;
   await Bun.write(temporary, content);

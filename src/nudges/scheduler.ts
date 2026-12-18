@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import pMap from "p-map";
+
 import type { Connection } from "../channels/channel.ts";
 import type { Config } from "../config.ts";
 import { agentActivity, latestCustomerAt } from "../conversation/history.ts";
@@ -66,11 +68,11 @@ async function check(deps: Deps) {
   if (hours && !withinHours(new Date(), hours, deps.config.timezone)) return;
   const since = windowStart(milestonesMs, Date.now());
   for (const connection of deps.connections.values()) {
-    for (const conversation of await deps.store.changedSince(
-      connection.id,
-      since,
-    ))
-      await attempt(deps, connection, conversation);
+    await pMap(
+      await deps.store.changedSince(connection.id, since),
+      (conversation) => attempt(deps, connection, conversation),
+      { concurrency: 8 },
+    );
   }
 }
 

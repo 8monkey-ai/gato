@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { utimes } from "node:fs/promises";
+import { mkdir, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -148,14 +148,12 @@ test("§8 a chat whose latest activity is older than the longest milestone gets 
 });
 
 test("§8 a chat that cannot be read does not stop the nudges of other chats", async () => {
-  // The read must write the interrupted send back, and a file in place of the attachments folder makes that write fail.
-  const interrupted = `${stalled(36, 30)}\n[${minutesAgo(29)}] agent {"delivery":"sending"}\n  Hello?\n`;
   const app = await startWith(
-    { "1": interrupted, "2": stalled(36, 30) },
+    { "2": stalled(36, 30) },
     {},
     "telegram",
     async (folder) => {
-      await Bun.write(join(folder, "1", "attachments"), "");
+      await mkdir(join(folder, "1", "chat.txt"), { recursive: true });
     },
   );
   await waitUntil(() => world.telegram.sent.length, 3000);
