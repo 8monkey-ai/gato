@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,6 +24,24 @@ describe("ConversationStore reads", () => {
   test("gives no changed chats for a connection that has no folder yet", async () => {
     const store = await ConversationStore.open(await temporaryRoot());
     expect(await store.changedSince("missing", 0)).toEqual([]);
+  });
+
+  test("gives each chat that changed since the time, and no other chat", async () => {
+    const root = await temporaryRoot();
+    const old = new Date("2026-01-01T00:00:00.000Z");
+    for (let i = 0; i < 100; i++) {
+      const file = join(root, `c/${i}/chat.txt`);
+      await Bun.write(file, "");
+      if (i % 2 === 1) await utimes(file, old, old);
+    }
+    await mkdir(join(root, "c/no-chat"));
+    const store = await ConversationStore.open(root);
+
+    const changed = await store.changedSince("c", Date.parse("2026-01-02"));
+
+    expect(changed.map((c) => Number(c.contact)).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 50 }, (_, i) => i * 2),
+    );
   });
 });
 

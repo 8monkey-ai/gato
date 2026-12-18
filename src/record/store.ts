@@ -1,5 +1,7 @@
-import { mkdir, open, opendir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
+
+import pLimit from "p-limit";
 
 import { log } from "../log.ts";
 import {
@@ -189,16 +191,19 @@ export class ConversationStore {
   // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
-    const changed: Conversation[] = [];
-    for await (const item of await opendir(dir).catch(() => [])) {
-      if (!item.isDirectory() || !safeId.test(item.name)) continue;
-      const modified = await stat(join(dir, item.name, "chat.txt")).then(
+    const contacts = (
+      await readdir(dir, { withFileTypes: true }).catch(() => [])
+    )
+      .filter((item) => item.isDirectory() && safeId.test(item.name))
+      .map((item) => item.name);
+    const changed = await pLimit(32).map(contacts, async (contact) => {
+      const modified = await stat(join(dir, contact, "chat.txt")).then(
         (s) => s.mtimeMs,
         () => 0,
       );
-      if (modified >= time) changed.push(this.get(connection, item.name));
-    }
-    return changed;
+      return modified >= time ? [this.get(connection, contact)] : [];
+    });
+    return changed.flat();
   }
 }
 

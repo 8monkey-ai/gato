@@ -82,8 +82,8 @@ async function attempt(
   const where = { connection: connection.id, contact: conversation.contact };
   try {
     if (
-      !isDue(await conversation.readFromLatestCustomerMessage(), deps.config) ||
       deps.service.isBusy(conversation) ||
+      !isDue(await conversation.readFromLatestCustomerMessage(), deps.config) ||
       !(await connection.isAgentOwned(conversation.contact))
     )
       return;
