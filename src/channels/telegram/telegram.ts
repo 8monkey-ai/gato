@@ -57,7 +57,7 @@ async function connect(token: string, apiRoot: string): Promise<Connection> {
         throw new Error(
           `Telegram file download failed with HTTP ${response.status}`,
         );
-      return { bytes: await response.bytes() };
+      return { content: response.body ?? new ReadableStream() };
     },
     async typing(chat) {
       await api.sendChatAction(chat, "typing");

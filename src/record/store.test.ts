@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,12 +34,27 @@ describe("ConversationStore files", () => {
       "1",
     );
     const file = await chat.writeAttachment(
-      new Uint8Array([1, 2]),
+      new Blob([new Uint8Array([1, 2])]).stream(),
       "../../etc/passwd",
     );
     expect(file).toMatch(/^attachments\/[0-9a-f]{8}-passwd$/);
     expect([...(await chat.readAttachment(file))]).toEqual([1, 2]);
     expect(() => chat.readAttachment("../chat.txt")).toThrow();
+  });
+
+  test("keeps no partial file when the content fails", async () => {
+    const root = await temporaryRoot();
+    const chat = (await ConversationStore.open(root)).get("c", "1");
+    const content = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.error(new Error("connection reset"));
+      },
+    });
+    await expect(chat.writeAttachment(content, "photo.jpg")).rejects.toThrow(
+      "connection reset",
+    );
+    expect(await readdir(join(root, "c/1/attachments"))).toEqual([]);
   });
 
   test("rejects unsafe identifiers", async () => {

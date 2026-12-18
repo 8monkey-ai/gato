@@ -1,4 +1,4 @@
-import { mkdir, opendir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, opendir, rename, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { log } from "../log.ts";
@@ -114,10 +114,19 @@ export class Conversation {
     }
   }
 
-  async writeAttachment(bytes: Uint8Array, name: string): Promise<string> {
+  async writeAttachment(
+    content: ReadableStream<Uint8Array>,
+    name: string,
+  ): Promise<string> {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
+    const path = join(this.dir, file);
     await mkdir(join(this.dir, "attachments"), { recursive: true });
-    await Bun.write(join(this.dir, file), bytes);
+    try {
+      await Bun.write(path, content);
+    } catch (error) {
+      await rm(path, { force: true });
+      throw error;
+    }
     return file;
   }
 

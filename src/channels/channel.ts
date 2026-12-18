@@ -52,7 +52,9 @@ export interface Connection {
   stop(): Promise<void>;
   isAgentOwned(contact: string): Promise<boolean>;
   send(contact: string, message: Outgoing): Promise<string>;
-  download(source: string): Promise<{ bytes: Uint8Array; mime?: string }>;
+  download(
+    source: string,
+  ): Promise<{ content: ReadableStream<Uint8Array>; mime?: string }>;
   typing?(contact: string): Promise<void>;
   note?(contact: string, text: string): Promise<void>;
   handoff?(contact: string, reason: string, cause: HandoffCause): Promise<void>;
