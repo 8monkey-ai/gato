@@ -93,9 +93,7 @@ async function attachmentPart(
     };
   if (
     modelMediaType(kind, attachment.mime) === "application/pdf" &&
-    (await isPasswordProtected(
-      await conversation.readAttachment(attachment.file),
-    ))
+    isPasswordProtected(await conversation.readAttachment(attachment.file))
   )
     return {
       type: "text",

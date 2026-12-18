@@ -16,11 +16,14 @@ afterEach(async () => world.close());
 const lastUser = (r: LlmRequest) =>
   r.messages.findLast((m) => m.role === "user")!;
 
-async function pdf(passwords?: { userPassword: string }) {
+async function pdf(
+  passwords?: { userPassword: string },
+  useObjectStreams = true,
+) {
   const doc = await PDFDocument.create();
   doc.addPage().drawText("Net salary 1234");
   if (passwords) doc.encrypt({ ...passwords, ownerPassword: "owner" });
-  return doc.save();
+  return doc.save({ useObjectStreams });
 }
 
 async function sendPdf(bytes: Uint8Array, env: Record<string, string> = {}) {
@@ -45,14 +48,16 @@ async function sendPdf(bytes: Uint8Array, env: Record<string, string> = {}) {
 const withPreparation = { DOCUMENT_PREPARATION_MODEL: "test/vision" };
 
 test.each([
-  ["a user password", "secret", "no", {}],
-  ["a user password", "secret", "a", withPreparation],
-  ["only an owner password", "", "no", {}],
-  ["only an owner password", "", "a", withPreparation],
+  ["a user password", "secret", true, "no", {}],
+  ["a user password", "secret", true, "a", withPreparation],
+  ["only an owner password", "", true, "no", {}],
+  ["only an owner password", "", true, "a", withPreparation],
+  ["a user password and a classic trailer", "secret", false, "no", {}],
+  ["only an owner password and a classic trailer", "", false, "no", {}],
 ])(
   "§3 a PDF with %s goes to no model with %s preparation model, and a statement replaces it",
-  async (_, userPassword, __, env) => {
-    await sendPdf(await pdf({ userPassword }), env);
+  async (_, userPassword, useObjectStreams, __, env) => {
+    await sendPdf(await pdf({ userPassword }, useObjectStreams), env);
 
     expect(world.llm.requests.filter(isPreparationCall)).toHaveLength(0);
     expect(world.llm.mainRequests().map((r) => lastUser(r).content)).toEqual([
@@ -76,7 +81,11 @@ test.each([
 );
 
 test.each([
-  ["without a password", pdf],
+  ["without a password", () => pdf()],
+  [
+    "without a password and with a classic trailer",
+    () => pdf(undefined, false),
+  ],
   ["that cannot be examined", () => Promise.resolve(new Uint8Array([1, 2, 3]))],
 ])("§3 a PDF %s goes to the main call as a file", async (_, bytes) => {
   await sendPdf(await bytes());
