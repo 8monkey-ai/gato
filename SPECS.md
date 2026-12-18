@@ -93,7 +93,7 @@ Original files remain stored in either mode. Preparation results are saved with 
 
 Other customer content, including video, remains recorded and is identified to the agent as unsupported. Every operator attachment remains in history even when it cannot be interpreted, with available file information and that limitation visible. Recording outgoing content never triggers a reply.
 
-Files remain in persistent storage after their download links expire. Derived text or resized model inputs never replace the originals. Invalid parts may be omitted from a model request when usable content remains, but remain represented in the saved record. Failed retrieval never removes a message or attachment reference and remains visible to operators and future agent turns.
+Files remain in persistent storage after their download links expire. Derived text or resized model inputs never replace the originals. Most models accept only JPEG, PNG, GIF, and WebP images, so an image in another format goes to a model as WebP. The stored original stays unchanged. Invalid parts may be omitted from a model request when usable content remains, but remain represented in the saved record. Failed retrieval never removes a message or attachment reference and remains visible to operators and future agent turns.
 
 ## 4. History and memory
 
