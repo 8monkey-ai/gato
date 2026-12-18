@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import pMap from "p-map";
+import pLimit from "p-limit";
 
 import type { Connection } from "../channels/channel.ts";
 import type { Config } from "../config.ts";
@@ -68,10 +68,9 @@ async function check(deps: Deps) {
   if (hours && !withinHours(new Date(), hours, deps.config.timezone)) return;
   const since = windowStart(milestonesMs, Date.now());
   for (const connection of deps.connections.values()) {
-    await pMap(
+    await pLimit(8).map(
       await deps.store.changedSince(connection.id, since),
       (conversation) => attempt(deps, connection, conversation),
-      { concurrency: 8 },
     );
   }
 }
@@ -84,8 +83,8 @@ async function attempt(
   const where = { connection: connection.id, contact: conversation.contact };
   try {
     if (
-      !isDue(await conversation.read(), deps.config) ||
       deps.service.isBusy(conversation) ||
+      !isDue(await conversation.readFromLatestCustomerMessage(), deps.config) ||
       !(await connection.isAgentOwned(conversation.contact))
     )
       return;

@@ -1,12 +1,13 @@
-import { opendir, rename, stat, unlink } from "node:fs/promises";
+import { open, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-import pMap, { pMapSkip } from "p-map";
+import pLimit from "p-limit";
 
 import { log } from "../log.ts";
 import {
   type Attachment,
   type Entry,
+  fromLatestHeader,
   type MessageEntry,
   parseChat,
   serializeChat,
@@ -55,6 +56,19 @@ export class Conversation {
     return this.lock(({ entries, damaged }) => ({ entries, damaged }));
   }
 
+  // Activity before the latest customer message cannot make a chat due, so a nudge check reads only the rest.
+  // This read takes no lock and writes nothing, because the locked read checks the whole chat again before a nudge.
+  async readFromLatestCustomerMessage(): Promise<Chat> {
+    const tail = await readFromLatestHeader(
+      join(this.dir, "chat.txt"),
+      "customer",
+    );
+    const parsed = parseChat(tail);
+    return parsed.damaged
+      ? this.read()
+      : { entries: sortByTime(parsed.entries), damaged: false };
+  }
+
   updateAttachment(
     message: MessageEntry,
     attachment: Attachment,
@@ -82,9 +96,7 @@ export class Conversation {
       (await readIfExists(join(this.dir, "chat.txt"))) ?? "",
     );
     this.#report(parsed.damaged);
-    const entries = parsed.entries.sort((a, b) =>
-      a.at < b.at ? -1 : a.at > b.at ? 1 : 0,
-    );
+    const entries = sortByTime(parsed.entries);
     const save = () =>
       writeAtomic(join(this.dir, "chat.txt"), serializeChat(entries));
     if (markInterruptedSends(entries, this.id)) await save();
@@ -174,19 +186,19 @@ export class ConversationStore {
   // Every write renews chat.txt, so its modification time is never earlier than the latest entry.
   async changedSince(connection: string, time: number) {
     const dir = join(this.root, connection);
-    // On a bucket mount, each stat is a request to the bucket, so they run at the same time.
-    return pMap(
-      await opendir(dir).catch(() => []),
-      async (item) => {
-        if (!item.isDirectory() || !safeId.test(item.name)) return pMapSkip;
-        const modified = await stat(join(dir, item.name, "chat.txt")).then(
-          (s) => s.mtimeMs,
-          () => 0,
-        );
-        return modified >= time ? this.get(connection, item.name) : pMapSkip;
-      },
-      { concurrency: 16 },
-    );
+    const contacts = (
+      await readdir(dir, { withFileTypes: true }).catch(() => [])
+    )
+      .filter((item) => item.isDirectory() && safeId.test(item.name))
+      .map((item) => item.name);
+    const changed = await pLimit(32).map(contacts, async (contact) => {
+      const modified = await stat(join(dir, contact, "chat.txt")).then(
+        (s) => s.mtimeMs,
+        () => 0,
+      );
+      return modified >= time ? [this.get(connection, contact)] : [];
+    });
+    return changed.flat();
   }
 }
 
@@ -203,6 +215,32 @@ function markInterruptedSends(entries: Entry[], conversation: string) {
     });
   }
   return interrupted.length > 0;
+}
+
+const sortByTime = (entries: Entry[]) =>
+  entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+// Reads back from the end in growing steps, so the cost follows the length of the tail and not of the file.
+// The open handle keeps the file that it opened, so an atomic save during the read cannot mix two versions.
+async function readFromLatestHeader(path: string, tag: string) {
+  const handle = await open(path);
+  try {
+    const { size } = await handle.stat();
+    for (let length = 65_536; ; length *= 2) {
+      const start = Math.max(0, size - length);
+      const { buffer, bytesRead } = await handle.read(
+        Buffer.alloc(size - start),
+        0,
+        size - start,
+        start,
+      );
+      const text = (start ? "" : "\n") + buffer.toString("utf8", 0, bytesRead);
+      const tail = fromLatestHeader(text, tag);
+      if (tail !== undefined || !start) return tail ?? text;
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
 function parseSummary(content: string): Summary | undefined {
