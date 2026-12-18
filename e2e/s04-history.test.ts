@@ -161,15 +161,22 @@ test("§4 with the recent-history setting switched off, the model sees messages 
   );
 });
 
-test("§4 by default, the model sees only the latest month, and chat.txt and attachments stay complete", async () => {
+test("§4 by default, the model sees only the latest month, and the record and attachments stay complete", async () => {
   const folder = await startWithOldHistory();
   expect(visible(world.llm.mainRequests()[0]!)).toEqual([
     ["user", "Recent question"],
     ["user", "Hi"],
   ]);
-  const text = await Bun.file(join(folder, "chat.txt")).text();
-  expect(text).toContain("  Old question");
-  expect(text).toContain("  Old answer");
+  const record = await readChat(
+    world.dataDir,
+    world.telegram.connectionId,
+    "42",
+  );
+  expect(record.map((e) => e.text).slice(0, 3)).toEqual([
+    "Old question",
+    "Old answer",
+    "Recent question",
+  ]);
   expect(await Bun.file(join(folder, "attachments", "old.jpg")).text()).toBe(
     "image bytes",
   );
