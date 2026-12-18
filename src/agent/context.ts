@@ -105,6 +105,11 @@ async function attachmentPart(
   const saved = prepare.saved(attachment);
   if (saved !== undefined) return preparedPart(saved);
   const data = await conversation.readAttachment(attachment.file);
+  if (!data)
+    return {
+      type: "text",
+      text: `[${label}: the file is too large to view]`,
+    };
   const mediaType = modelMediaType(kind, attachment.mime);
   if (mediaType === "application/pdf" && isPasswordProtected(data))
     return {
