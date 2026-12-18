@@ -58,7 +58,7 @@ describe("record partitions: moves", () => {
         customer(2, "New"),
       ].join("\n"),
     });
-    const record = await openPartitions(dir, undefined);
+    const record = await openPartitions(dir, new Date(0));
     expect(texts(record.entries)).toEqual(["Oldest", "Old", "New"]);
     await record.save(record.entries);
 
@@ -69,7 +69,7 @@ describe("record partitions: moves", () => {
     expect(await text(dir, `history/${month(70)}.txt`)).toBe(
       customer(70, "Old"),
     );
-    expect(texts((await openPartitions(dir, undefined)).entries)).toEqual([
+    expect(texts((await openPartitions(dir, new Date(0))).entries)).toEqual([
       "Oldest",
       "Old",
       "New",
@@ -78,7 +78,7 @@ describe("record partitions: moves", () => {
 
   test("keeps the latest 32 days in chat.txt", async () => {
     const dir = await chatFolder({ "chat.txt": customer(32, "Recent") });
-    const record = await openPartitions(dir, undefined);
+    const record = await openPartitions(dir, new Date(0));
     await record.save(record.entries);
     expect(await text(dir, "chat.txt")).toBe(customer(32, "Recent"));
     expect(await readdir(dir)).toEqual(["chat.txt"]);
@@ -101,12 +101,30 @@ describe("record partitions: moves", () => {
 });
 
 describe("record partitions: writes", () => {
+  test("a second save keeps the entries of a history file that it did not open", async () => {
+    const dir = await chatFolder({
+      [`history/${month(70)}.txt`]: customer(70, "Old"),
+      "chat.txt": [customer(69.9, "Moved"), customer(2, "New")].join("\n"),
+    });
+    const record = await openPartitions(dir, daysAgo(1));
+    await record.save(record.entries);
+    await record.save([
+      ...record.entries,
+      { kind: "note", author: "agent", at: at(0), text: "Nudge" },
+    ]);
+    expect(await text(dir, `history/${month(70)}.txt`)).toBe(
+      [customer(70, "Old"), customer(69.9, "Moved")].join("\n"),
+    );
+  });
+});
+
+describe("record partitions: copies and unchanged files", () => {
   test("keeps one copy of an entry that is in a history file and in chat.txt", async () => {
     const dir = await chatFolder({
       [`history/${month(70)}.txt`]: customer(70, "Old"),
       "chat.txt": [customer(70, "Old"), customer(2, "New")].join("\n"),
     });
-    expect(texts((await openPartitions(dir, undefined)).entries)).toEqual([
+    expect(texts((await openPartitions(dir, new Date(0))).entries)).toEqual([
       "Old",
       "New",
     ]);
@@ -125,7 +143,7 @@ describe("record partitions: writes", () => {
     });
     const old = new Date(now - 60 * day);
     await utimes(join(dir, `history/${month(70)}.txt`), old, old);
-    const record = await openPartitions(dir, undefined);
+    const record = await openPartitions(dir, new Date(0));
     await record.save([
       ...record.entries,
       { kind: "note", author: "agent", at: at(0), text: "Nudge" },
@@ -140,7 +158,7 @@ describe("record partitions: writes", () => {
       [`history/${month(70)}.txt`]: `[bad\n\n${customer(70, "Old")}`,
       "chat.txt": customer(2, "New"),
     });
-    const record = await openPartitions(dir, undefined);
+    const record = await openPartitions(dir, new Date(0));
     const late = { kind: "message", role: "customer", at: at(69.9) } as const;
     await record.save([...record.entries, { ...late, text: "Late" }]);
     expect(await text(dir, `history/${month(70)}.txt`)).toBe(

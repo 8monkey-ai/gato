@@ -88,7 +88,7 @@ async function attempt(
       !(await connection.isAgentOwned(conversation.contact))
     )
       return;
-    const noted = await conversation.lock(since, async (edit) => {
+    const noted = await conversation.lock(async (edit) => {
       if (!isDue(edit, deps.config) || deps.service.isBusy(conversation))
         return false;
       edit.add({
@@ -99,7 +99,7 @@ async function attempt(
       });
       await edit.save();
       return true;
-    });
+    }, since);
     if (!noted) return;
     log.info("nudge.started", where);
     await connection

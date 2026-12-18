@@ -13,11 +13,11 @@ describe("ConversationStore reads", () => {
     const file = join(root, "c/1/chat.txt");
     await Bun.write(file, "[not a header\n");
     const store = await ConversationStore.open(root);
-    expect((await store.get("c", "1").read(undefined)).damaged).toBe(true);
+    expect((await store.get("c", "1").read()).damaged).toBe(true);
     expect(store.damagedCount).toBe(1);
 
     await Bun.write(file, "");
-    await store.get("c", "1").read(undefined);
+    await store.get("c", "1").read();
     expect(store.damagedCount).toBe(0);
   });
 

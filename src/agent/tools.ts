@@ -75,7 +75,7 @@ function builtinTools({
       description: prompts["tool-handoff"],
       inputSchema: z.object({ reason: z.string().min(1) }),
       execute: async ({ reason }) => {
-        await conversation.lock(new Date(), async (edit) => {
+        await conversation.lock(async (edit) => {
           edit.add({
             kind: "note",
             author: "agent",

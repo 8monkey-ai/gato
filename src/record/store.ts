@@ -32,10 +32,10 @@ export class Conversation {
     return `${this.connection}/${this.contact}`;
   }
 
-  // `since` is the earliest time of the entries that the work uses. `undefined` uses the whole record.
+  // `since` is the earliest time of the entries that the work uses. Earlier entries can be missing.
   lock<T>(
-    since: Date | undefined,
     work: (edit: Edit) => T | Promise<T>,
+    since = new Date(),
   ): Promise<T> {
     const { locks } = this.shared;
     const result = (locks.get(this.id) ?? Promise.resolve()).then(async () =>
@@ -49,8 +49,8 @@ export class Conversation {
     return result;
   }
 
-  read(since: Date | undefined): Promise<Chat> {
-    return this.lock(since, ({ entries, damaged }) => ({ entries, damaged }));
+  read(since?: Date): Promise<Chat> {
+    return this.lock(({ entries, damaged }) => ({ entries, damaged }), since);
   }
 
   updateAttachment(
@@ -59,7 +59,7 @@ export class Conversation {
     fields: Partial<Attachment>,
   ) {
     const index = message.attachments?.indexOf(attachment) ?? -1;
-    return this.lock(new Date(message.at), async (edit) => {
+    return this.lock(async (edit) => {
       const stored = edit.entries.find(
         (e) =>
           e.kind === "message" &&
@@ -72,10 +72,10 @@ export class Conversation {
       if (!target) return;
       Object.assign(target, fields);
       await edit.save();
-    });
+    }, new Date(message.at));
   }
 
-  async #open(since: Date | undefined): Promise<Edit> {
+  async #open(since: Date): Promise<Edit> {
     const record = await openPartitions(this.dir, since);
     const { entries } = record;
     const damaged = entries.filter((e) => e.kind === "damaged").length;

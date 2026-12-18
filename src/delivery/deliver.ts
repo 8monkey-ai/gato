@@ -82,7 +82,7 @@ function addAgentEntry(
   { conversation, turn }: Options,
   fields: Partial<MessageEntry>,
 ) {
-  return conversation.lock(new Date(), async (edit) => {
+  return conversation.lock(async (edit) => {
     edit.add({
       kind: "message",
       role: "agent",
@@ -104,7 +104,7 @@ function sendRecorded(
   { conversation, connection, turn, signal }: Options,
   segment: Outgoing,
 ): Promise<SendOutcome | "unsent"> {
-  return conversation.lock(new Date(), async (edit) => {
+  return conversation.lock(async (edit) => {
     const entry: MessageEntry = {
       kind: "message",
       role: "agent",

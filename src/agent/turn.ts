@@ -133,7 +133,7 @@ async function finish(
 ) {
   const level = isFailure(outcome) ? "error" : "info";
   log[level]("turn.ended", { ...where, outcome, detail });
-  await turn.conversation.lock(new Date(), async (edit) => {
+  await turn.conversation.lock(async (edit) => {
     edit.add({
       kind: "turn",
       at: new Date().toISOString(),

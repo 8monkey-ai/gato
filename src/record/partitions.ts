@@ -10,21 +10,19 @@ import {
 import { readText, writeAtomic } from "./text-file.ts";
 
 const live = "chat.txt";
-const day = 24 * 60 * 60 * 1000;
+const monthOf = (at: string) => at.slice(0, 7);
+const historyFile = (month: string) => `history/${month}.txt`;
 
 // One calendar month in any timezone is shorter than 32 days, so the recent history of a turn is in chat.txt.
-function liveStart(now: number) {
-  const start = new Date(now - 32 * day);
+function liveStart() {
+  const start = new Date(Date.now() - 32 * 24 * 60 * 60 * 1000);
   return new Date(
     Date.UTC(start.getUTCFullYear(), start.getUTCMonth()),
   ).toISOString();
 }
 
-const monthOf = (at: string) => at.slice(0, 7);
-const historyFile = (month: string) => `history/${month}.txt`;
-
 function parse(file: string, content = "") {
-  const month = /^history\/(\d{4}-\d{2})\.txt$/.exec(file)?.[1];
+  const month = /^history\/(.+)\.txt$/.exec(file)?.[1];
   return parseChat(content, month ? `${month}-01T00:00:00.000Z` : "").entries;
 }
 
@@ -32,7 +30,6 @@ const byTime = (a: Entry, b: Entry) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 // Skipping copies keeps an entry once when a save stopped between the history write and the chat.txt write.
 function merge(first: readonly Entry[], second: readonly Entry[]) {
-  if (!first.length) return [...second].sort(byTime);
   const known = new Set(first.map(serializeEntry));
   return [
     ...first,
@@ -40,85 +37,82 @@ function merge(first: readonly Entry[], second: readonly Entry[]) {
   ].sort(byTime);
 }
 
-// A save moves only entries from before liveStart, so later entries are all in chat.txt.
-async function historyMonths(
-  dir: string,
-  since: Date | undefined,
-  start: string,
-) {
-  if (since && since.toISOString() >= start) return [];
+// A save moves only entries from before `start`, so later entries are all in chat.txt.
+async function historyFiles(dir: string, since: string, start: string) {
+  if (since >= start) return [];
   const names = await readdir(join(dir, "history")).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return [];
       throw error;
     },
   );
-  const from = since ? monthOf(since.toISOString()) : "";
   return names
-    .map((name) => /^(\d{4}-\d{2})\.txt$/.exec(name)?.[1])
-    .filter(
-      (month): month is string =>
-        !!month && month >= from && month < monthOf(start),
-    )
-    .sort();
+    .map((name) => /^(\d{4}-\d{2})\.txt$/.exec(name)?.[1] ?? "")
+    .filter((month) => month >= monthOf(since) && month < monthOf(start))
+    .sort()
+    .map(historyFile);
 }
 
-type Loaded = Map<string, string | undefined>;
+type Opened = Map<string, string | undefined>;
 
-// A file that the record did not open keeps its own entries, and gets the new ones.
+// A file that was not opened keeps its own entries, and gets the new ones.
 async function changedFiles(
   dir: string,
-  loaded: Loaded,
-  entries: readonly Entry[],
+  opened: Opened,
+  groups: Map<string, Entry[]>,
 ) {
-  const start = liveStart(Date.now());
-  const groups = Map.groupBy(entries, (entry) =>
-    entry.at && entry.at < start ? historyFile(monthOf(entry.at)) : live,
-  );
-  const files = [...new Set([...loaded.keys(), ...groups.keys()])];
+  const files = [...new Set([...opened.keys(), ...groups.keys()])];
   const plans = await Promise.all(
     files.map(async (file) => {
       const group = groups.get(file) ?? [];
-      if (loaded.has(file))
-        return { file, before: loaded.get(file), after: group };
-      const before = await readText(join(dir, file));
-      return { file, before, after: merge(parse(file, before), group) };
+      const before = opened.has(file)
+        ? opened.get(file)
+        : await readText(join(dir, file));
+      const after = opened.has(file)
+        ? group
+        : merge(parse(file, before), group);
+      const content = serializeChat(after);
+      const unchanged =
+        content === before || (before === undefined && !after.length);
+      return unchanged ? [] : [{ file, content }];
     }),
   );
-  return plans
-    .filter((plan) => plan.before !== undefined || plan.after.length > 0)
-    .map(({ file, before, after }) => ({
-      file,
-      before,
-      content: serializeChat(after),
-    }))
-    .filter((plan) => plan.content !== plan.before);
+  return plans.flat();
 }
 
-// Opens chat.txt, and the history files when entries from `since` can be in them. `undefined` opens all.
-export async function openPartitions(dir: string, since: Date | undefined) {
-  const months = await historyMonths(dir, since, liveStart(Date.now()));
-  const files = [...months.map(historyFile), live];
-  const contents = await Promise.all(files.map((f) => readText(join(dir, f))));
-  const loaded: Loaded = new Map(files.map((file, i) => [file, contents[i]]));
-  const parsed = files.map((file, i) => parse(file, contents[i]));
-  const write = async (file: string, content: string) => {
-    await writeAtomic(join(dir, file), content);
-    if (loaded.has(file)) loaded.set(file, content);
-  };
+// Opens chat.txt, and the history files that can hold entries from `since` on.
+export async function openPartitions(dir: string, since: Date) {
+  const start = liveStart();
+  const files = [
+    ...(await historyFiles(dir, since.toISOString(), start)),
+    live,
+  ];
+  const opened: Opened = new Map(
+    await Promise.all(
+      files.map(
+        async (file) => [file, await readText(join(dir, file))] as const,
+      ),
+    ),
+  );
+  const parsed = files.map((file) => parse(file, opened.get(file)));
+
   return {
     entries: merge(parsed.slice(0, -1).flat(), parsed.at(-1) ?? []),
     async save(entries: readonly Entry[]) {
-      const changed = await changedFiles(dir, loaded, entries);
-      const writes = (history: boolean) =>
-        Promise.all(
+      const groups = Map.groupBy(entries, (entry) =>
+        entry.at && entry.at < start ? historyFile(monthOf(entry.at)) : live,
+      );
+      const changed = await changedFiles(dir, opened, groups);
+      // History files first, so that a stop between the writes leaves a copy and loses nothing.
+      for (const history of [true, false])
+        await Promise.all(
           changed
             .filter(({ file }) => (file !== live) === history)
-            .map(({ file, content }) => write(file, content)),
+            .map(async ({ file, content }) => {
+              await writeAtomic(join(dir, file), content);
+              if (opened.has(file)) opened.set(file, content);
+            }),
         );
-      // History files first, so that a stop between the writes leaves a copy and loses nothing.
-      await writes(true);
-      await writes(false);
     },
   };
 }

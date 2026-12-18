@@ -88,7 +88,7 @@ async function turnMessages(config: Config, prompts: Prompts, turn: Turn) {
   const { entries } = await conversation.read(
     config.recentHistoryOnly
       ? latestMonthStart(now, config.timezone)
-      : undefined,
+      : new Date(0),
   );
   const summary = await contactSummary(conversation, entries, {
     model: turn.model(config.models.summary, "summary"),
@@ -189,7 +189,7 @@ async function recordTool(
     tool: part.toolName,
     failed,
   });
-  await turn.conversation.lock(new Date(), async (edit) => {
+  await turn.conversation.lock(async (edit) => {
     edit.add({
       kind: "tool",
       at: new Date().toISOString(),
