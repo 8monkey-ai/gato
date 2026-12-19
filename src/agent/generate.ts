@@ -12,19 +12,16 @@ import type { Config } from "../config.ts";
 import { latestMonth, latestMonthStart } from "../conversation/history.ts";
 import type { createDelivery } from "../delivery/deliver.ts";
 import { createPartSplitter } from "../delivery/parts.ts";
-import { log, redact, reportProblems } from "../log.ts";
+import { log, redact } from "../log.ts";
 import type { Trigger } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
-import {
-  type Instructions,
-  loadInstructions,
-  skillCatalogue,
-} from "../skills/skills.ts";
+import { type Instructions, skillCatalogue } from "../skills/skills.ts";
 import type { McpServer } from "../tools/mcp.ts";
 import { buildContext, summaryMessage } from "./context.ts";
+import { type Inputs, reportInputProblems } from "./inputs.ts";
 import type { Budget, createGateway } from "./models.ts";
 import { createPreparer } from "./preparation.ts";
-import { fillTemplate, loadPrompts, type Prompts } from "./prompts.ts";
+import { fillTemplate, type Prompts } from "./prompts.ts";
 import { contactSummary } from "./summary.ts";
 import { openTools } from "./tools.ts";
 
@@ -45,24 +42,16 @@ export type Turn = {
   delivery: ReturnType<typeof createDelivery>;
 };
 
-export async function loadInputs(config: Config) {
-  const [loaded, instructions] = await Promise.all([
-    loadPrompts(config.promptsDir),
-    loadInstructions(config.skillsDir, config.country),
-  ]);
-  return { ...loaded, instructions };
-}
-
 export async function generate(
   deps: AgentDeps,
   turn: Turn,
-  loading: ReturnType<typeof loadInputs>,
+  loading: Promise<Inputs>,
 ): Promise<boolean> {
   const { config } = deps;
   const { conversation, connection, budget } = turn;
-  const { prompts, problems, instructions } = await loading;
-  reportProblems("prompts.problems", problems);
-  reportProblems("skills.problems", instructions.problems);
+  const inputs = await loading;
+  reportInputProblems(inputs);
+  const { prompts, instructions } = inputs;
   const [messages, tools] = await Promise.allSettled([
     turnMessages(config, prompts, turn),
     openTools({
@@ -206,20 +195,17 @@ async function recordTool(
     ? { error: redact(String(part.error)) }
     : { output: part.output as unknown };
   log.info("tool.called", {
-    contact: turn.conversation.contact,
+    ...turn.conversation.logFields,
     turn: turn.id,
     tool: part.toolName,
     failed,
   });
-  await turn.conversation.lock(async (edit) => {
-    edit.add({
-      kind: "tool",
-      at: new Date().toISOString(),
-      turn: turn.id,
-      name: part.toolName,
-      ...(failed ? { failed } : {}),
-      text: JSON.stringify({ input: part.input as unknown, ...result }),
-    });
-    await edit.save();
+  await turn.conversation.append({
+    kind: "tool",
+    at: new Date().toISOString(),
+    turn: turn.id,
+    name: part.toolName,
+    ...(failed ? { failed } : {}),
+    text: JSON.stringify({ input: part.input as unknown, ...result }),
   });
 }

@@ -17,70 +17,55 @@ type State = {
   running?: Promise<void>;
 };
 
-type Queue = { stopping: boolean; states: Map<string, State> };
-
 export function createTurnQueue(runTurn: RunTurn) {
   const states = new Map<string, State>();
-  const control: Queue = { stopping: false, states };
+  let stopping = false;
 
-  const request = (
+  const drain = async (
     conversation: Conversation,
     connection: Connection,
-    trigger: Trigger,
-    pacingFrom: number,
+    state: State,
   ) => {
-    const state = states.get(conversation.id) ?? {};
-    const busy = state.running || state.wanted;
-    if (control.stopping || (trigger === "nudge" && busy)) return;
-    if (trigger === "customer" || !state.wanted)
-      state.wanted = { trigger, pacingFrom };
-    states.set(conversation.id, state);
-    state.running ??= drain(runTurn, conversation, connection, state, control);
-  };
-
-  const stop = async (graceMs: number) => {
-    control.stopping = true;
-    const timer = setTimeout(() => {
-      for (const state of states.values()) state.controller?.abort("shutdown");
-    }, graceMs);
-    await Promise.all([...states.values()].flatMap((s) => s.running ?? []));
-    clearTimeout(timer);
+    while (state.wanted && !stopping) {
+      const { trigger, pacingFrom } = state.wanted;
+      state.wanted = undefined;
+      state.controller = new AbortController();
+      const { signal } = state.controller;
+      try {
+        await runTurn(conversation, connection, trigger, pacingFrom, signal);
+      } catch (error) {
+        log.error("turn.crashed", { ...conversation.logFields, error });
+      }
+    }
+    states.delete(conversation.id);
   };
 
   return {
-    request,
-    stop,
+    request: (
+      conversation: Conversation,
+      connection: Connection,
+      trigger: Trigger,
+      pacingFrom: number,
+    ) => {
+      const state = states.get(conversation.id) ?? {};
+      const busy = state.running || state.wanted;
+      if (stopping || (trigger === "nudge" && busy)) return;
+      if (trigger === "customer" || !state.wanted)
+        state.wanted = { trigger, pacingFrom };
+      states.set(conversation.id, state);
+      state.running ??= drain(conversation, connection, state);
+    },
+    stop: async (graceMs: number) => {
+      stopping = true;
+      const timer = setTimeout(() => {
+        for (const s of states.values()) s.controller?.abort("shutdown");
+      }, graceMs);
+      await Promise.all([...states.values()].flatMap((s) => s.running ?? []));
+      clearTimeout(timer);
+    },
     interrupt: (conversation: Conversation) =>
       states.get(conversation.id)?.controller?.abort("interrupted"),
     isBusy: (conversation: Conversation) =>
       !!states.get(conversation.id)?.running,
   };
-}
-
-async function drain(
-  runTurn: RunTurn,
-  conversation: Conversation,
-  connection: Connection,
-  state: State,
-  control: Queue,
-) {
-  while (state.wanted && !control.stopping) {
-    const { trigger, pacingFrom } = state.wanted;
-    state.wanted = undefined;
-    state.controller = new AbortController();
-    await runTurn(
-      conversation,
-      connection,
-      trigger,
-      pacingFrom,
-      state.controller.signal,
-    ).catch((error: unknown) => {
-      const where = {
-        connection: connection.id,
-        contact: conversation.contact,
-      };
-      log.error("turn.crashed", { ...where, error });
-    });
-  }
-  control.states.delete(conversation.id);
 }

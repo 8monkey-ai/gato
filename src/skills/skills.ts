@@ -79,10 +79,11 @@ async function loadSkill(root: string, path: string, country: Country) {
   for await (const file of referenceFiles.scan({ cwd: join(root, folder) })) {
     if (file === "SKILL.md" || file.startsWith("scripts/")) continue;
     const text = await Bun.file(join(root, folder, file)).text();
-    skill.files.set(
-      file,
-      attempt(() => filterCountry(text, country)),
-    );
+    try {
+      skill.files.set(file, filterCountry(text, country));
+    } catch (error) {
+      skill.files.set(file, error as Error);
+    }
   }
   return { name, skill };
 }
@@ -102,14 +103,6 @@ function parseSkillFile(content: string) {
     description,
     body: match[2] ?? "",
   };
-}
-
-function attempt(work: () => string): string | Error {
-  try {
-    return work();
-  } catch (error) {
-    return error as Error;
-  }
 }
 
 export function readSkill(

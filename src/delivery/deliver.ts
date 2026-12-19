@@ -8,7 +8,7 @@ import {
 import { log } from "../log.ts";
 import type { MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
-import { type Segment, toSegments, wordCount } from "./parts.ts";
+import { toSegments, wordCount } from "./parts.ts";
 
 type Options = {
   conversation: Conversation;
@@ -27,7 +27,7 @@ export function createDelivery(options: Options) {
   let delivered = 0;
   let stopped: Exclude<SendOutcome, "sent"> | undefined;
 
-  const deliverSegment = async (segment: Segment) => {
+  const deliverSegment = async (segment: Outgoing) => {
     const due = lastSentAt + wordCount(segment) * options.msPerWord;
     if (stopped || options.signal.aborted || !(await waitUntil(due, options))) {
       return addAgentEntry(options, {
@@ -82,19 +82,16 @@ function addAgentEntry(
   { conversation, turn }: Options,
   fields: Partial<MessageEntry>,
 ) {
-  return conversation.lock(async (edit) => {
-    edit.add({
-      kind: "message",
-      role: "agent",
-      at: new Date().toISOString(),
-      turn,
-      ...fields,
-    });
-    await edit.save();
+  return conversation.append({
+    kind: "message",
+    role: "agent",
+    at: new Date().toISOString(),
+    turn,
+    ...fields,
   });
 }
 
-function content(segment: Segment): Partial<MessageEntry> {
+function content(segment: Outgoing): Partial<MessageEntry> {
   return "text" in segment
     ? { text: segment.text }
     : { attachments: [{ kind: segment.media, source: segment.url }] };
@@ -116,21 +113,13 @@ function sendRecorded(
     edit.add(entry);
     await edit.save();
     if (signal.aborted) return "unsent";
-    const result = await sendWithRetry(
-      connection,
-      conversation.contact,
-      segment,
-    );
+    const result = await sendWithRetry(connection, conversation, segment);
     entry.delivery = result.delivery;
     if (result.ref) entry.ref = result.ref;
     await edit.save();
-    const where = {
-      connection: connection.id,
-      contact: conversation.contact,
-      turn,
-    };
     log.info("delivery.result", {
-      ...where,
+      ...conversation.logFields,
+      turn,
       ref: result.ref,
       delivery: result.delivery,
     });
@@ -140,17 +129,17 @@ function sendRecorded(
 
 async function sendWithRetry(
   connection: Connection,
-  contact: string,
+  conversation: Conversation,
   segment: Outgoing,
 ): Promise<{ delivery: SendOutcome; ref?: string }> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return { delivery: "sent", ref: await connection.send(contact, segment) };
+      const ref = await connection.send(conversation.contact, segment);
+      return { delivery: "sent", ref };
     } catch (error) {
       const outcome = error instanceof SendError ? error.outcome : "uncertain";
       log.warn("delivery.send_failed", {
-        connection: connection.id,
-        contact,
+        ...conversation.logFields,
         outcome,
         attempt,
         error,
