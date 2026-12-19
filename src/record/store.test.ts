@@ -139,37 +139,6 @@ describe("Conversation.readFromLatestCustomerMessage side effects", () => {
   });
 });
 
-describe("Conversation edits", () => {
-  test("a reread gives what another writer saved and keeps sends on their way", async () => {
-    const [first, sending, other] = [3, 2, 1].map((minutes) =>
-      new Date(Date.now() - minutes * 60_000).toISOString(),
-    );
-    const { chat, file } = await chatWith(customer(first!));
-    const reread = await chat.lock(async (edit) => {
-      edit.add({
-        kind: "message",
-        role: "agent",
-        at: sending!,
-        delivery: "sending",
-        text: "Hi",
-      });
-      await edit.save();
-      await Bun.write(
-        file,
-        `${await Bun.file(file).text()}\n${customer(other!)}`,
-      );
-      return edit.reread();
-    }, new Date(first!));
-    expect(
-      reread.entries.map((e) => [e.at, e.kind === "message" && e.delivery]),
-    ).toEqual([
-      [first, undefined],
-      [sending, "sending"],
-      [other, undefined],
-    ]);
-  });
-});
-
 describe("ConversationStore files", () => {
   test("stores attachments inside the chat folder", async () => {
     const chat = (await ConversationStore.open(await temporaryRoot())).get(

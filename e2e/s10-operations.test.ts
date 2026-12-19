@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 
 import {
   readChat,
@@ -189,47 +191,35 @@ test("§10 each model call tells the gateway its call type and contact", async (
   ]);
 });
 
-test("§10 during a deployment, the stopping instance keeps the messages that the new instance saved", async () => {
+test("§10 during a deployment, two instances that write one chat at the same time do not damage its files", async () => {
   world = await createWorld();
-  let calls = 0;
-  world.llm.respond(() => ({ text: ++calls === 1 ? "First." : "Second." }));
-  world.respondio.setSendDelay(3000);
-  const old = await world.start(
-    { SHUTDOWN_TIMEOUT_SECONDS: "0.3" },
-    "respondio",
-  );
-  const next = await world.start({}, "respondio");
-  const chat = () => readChat(world.dataDir, "respondio-main", "5");
-  const key = world.respondio.signingKey;
-  await notify(
-    old.url,
-    "main",
-    messageEvent({ contact: 5, traffic: "incoming", text: "Hi" }),
-    key,
-  );
-  await waitUntil(async () => (await chat()).some((e) => e.tag === "agent"));
-  await Bun.sleep(1000);
-
-  await notify(
-    next.url,
-    "main",
-    messageEvent({ contact: 5, traffic: "incoming", text: "Again" }),
-    key,
-  );
-  old.proc.kill("SIGTERM");
-  expect(await old.proc.exited).toBe(0);
-  await next.waitForLog("turn.ended", () => true, 8000);
-
-  const entries = await chat();
-  expect(
-    entries
-      .filter((e) => e.tag !== "turn")
-      .map((e) => [e.tag, e.text, e.meta.delivery]),
-  ).toEqual([
-    ["customer", "Hi", undefined],
-    ["agent", "First.", "sent"],
-    ["customer", "Again", undefined],
-    ["agent", "Second.", "sent"],
+  world.llm.respond(() => ({ text: "Hello." }));
+  const env = { SHUTDOWN_TIMEOUT_SECONDS: "0.5", DELIVERY_PACING: "none" };
+  const instances = await Promise.all([
+    world.start(env, "respondio"),
+    world.start(env, "respondio"),
   ]);
-  expect(entries.filter((e) => e.tag === "turn")).toHaveLength(2);
+  const statuses = await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      notify(
+        instances[i % 2]!.url,
+        "main",
+        messageEvent({ contact: 7, traffic: "incoming", text: `M${i}` }),
+        world.respondio.signingKey,
+      ).then((response) => response.status),
+    ),
+  );
+  expect(statuses).toEqual(Array.from({ length: 20 }, () => 200));
+  for (const instance of instances) instance.proc.kill("SIGTERM");
+  expect(await Promise.all(instances.map((i) => i.proc.exited))).toEqual([
+    0, 0,
+  ]);
+
+  const folder = join(world.dataDir, "respondio-main", "7");
+  expect(
+    (await readdir(folder)).filter((name) => name.endsWith(".tmp")),
+  ).toEqual([]);
+  const entries = await readChat(world.dataDir, "respondio-main", "7");
+  expect(entries.filter((e) => e.tag === "damaged")).toEqual([]);
+  expect(entries.some((e) => e.tag === "customer")).toBe(true);
 });

@@ -19,11 +19,10 @@ export type Summary = { at: string; text: string };
 
 export type Chat = { entries: readonly Entry[]; damaged: boolean };
 
-export type Edit = Chat & {
+type Edit = Chat & {
   add(entry: Entry): void;
   remove(entry: Entry): void;
   save(): Promise<void>;
-  reread(): Promise<Edit>;
 };
 
 type Shared = { locks: Map<string, Promise<unknown>>; damaged: Set<string> };
@@ -98,14 +97,13 @@ export class Conversation {
     }, new Date(message.at));
   }
 
-  // A reread is part of work that has started, so a "sending" entry that it finds is still on its way.
-  async #open(since: Date, reread = false): Promise<Edit> {
+  async #open(since: Date): Promise<Edit> {
     const record = await openPartitions(this.dir, since);
     const { entries } = record;
     const damaged = entries.filter((e) => e.kind === "damaged").length;
     this.#report(damaged);
     const save = () => record.save(entries);
-    if (!reread && markInterruptedSends(entries, this.id)) await save();
+    if (markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
       damaged: damaged > 0,
@@ -118,7 +116,6 @@ export class Conversation {
         entries.splice(entries.indexOf(entry), 1);
       },
       save,
-      reread: () => this.#open(since, true),
     };
   }
 
@@ -218,8 +215,7 @@ export class ConversationStore {
   }
 }
 
-// In one instance, only a stopped process or a failed write leaves "sending" on disk, because a send holds the lock.
-// During a deployment, the other instance can still be sending. Its result then replaces "uncertain".
+// A send holds the lock, so "sending" on disk is from a stopped process, a failed write, or the other instance during a deployment.
 function markInterruptedSends(entries: Entry[], conversation: string) {
   const interrupted = entries.filter(
     (e): e is MessageEntry => e.kind === "message" && e.delivery === "sending",
