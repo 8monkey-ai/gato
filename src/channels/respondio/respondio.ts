@@ -42,11 +42,10 @@ function connect(settings: Settings) {
     media: new Set(["image", "video", "audio", "document"]),
     routes: {
       [`/respondio/${settings.name}/webhook`]: (request) =>
-        handleNotification(
-          request,
-          settings,
-          receive && ((message) => receive!(connection, message)),
-        ),
+        handleNotification(request, settings, () => {
+          const current = receive;
+          return current && ((message) => current(connection, message));
+        }),
     },
     reconciled: Promise.resolve(),
     start: (receiver) => {
@@ -93,7 +92,8 @@ function contactActions(client: RespondIO, settings: Settings) {
 async function handleNotification(
   request: Request,
   settings: Settings,
-  receive: ((message: Parameters<Receiver>[1]) => Promise<void>) | undefined,
+  accepting: () =>
+    ((message: Parameters<Receiver>[1]) => Promise<void>) | undefined,
 ): Promise<Response> {
   const body = await readBody(request.body, 1024 * 1024);
   // A non-200 response counts toward the respond.io error limit, which can disable the webhooks of the workspace.
@@ -105,6 +105,8 @@ async function handleNotification(
   if (!settings.signingKeys.some((key) => isSigned(body, signature, key))) {
     return new Response("Unauthorized", { status: 401 });
   }
+  // The connection can stop while the body arrives, so this check comes after the read.
+  const receive = accepting();
   if (!receive) return new Response("Not accepting work", { status: 503 });
   const parsed = parseNotification(body, settings.agentUserId);
   if (parsed.kind === "malformed") {
