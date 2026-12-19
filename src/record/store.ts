@@ -19,10 +19,11 @@ export type Summary = { at: string; text: string };
 
 export type Chat = { entries: readonly Entry[]; damaged: boolean };
 
-type Edit = Chat & {
+export type Edit = Chat & {
   add(entry: Entry): void;
   remove(entry: Entry): void;
   save(): Promise<void>;
+  reread(): Promise<Edit>;
 };
 
 type Shared = { locks: Map<string, Promise<unknown>>; damaged: Set<string> };
@@ -97,13 +98,14 @@ export class Conversation {
     }, new Date(message.at));
   }
 
-  async #open(since: Date): Promise<Edit> {
+  // A reread is part of work that has started, so a "sending" entry that it finds is still on its way.
+  async #open(since: Date, reread = false): Promise<Edit> {
     const record = await openPartitions(this.dir, since);
     const { entries } = record;
     const damaged = entries.filter((e) => e.kind === "damaged").length;
     this.#report(damaged);
     const save = () => record.save(entries);
-    if (markInterruptedSends(entries, this.id)) await save();
+    if (!reread && markInterruptedSends(entries, this.id)) await save();
     return {
       entries,
       damaged: damaged > 0,
@@ -116,6 +118,7 @@ export class Conversation {
         entries.splice(entries.indexOf(entry), 1);
       },
       save,
+      reread: () => this.#open(since, true),
     };
   }
 
@@ -172,7 +175,7 @@ export class ConversationStore {
   static async open(root: string): Promise<ConversationStore> {
     if (!(await stat(root)).isDirectory())
       throw new Error(`${root} is not a folder`);
-    const probe = join(root, ".write-check");
+    const probe = join(root, `.write-check-${crypto.randomUUID()}`);
     await Bun.write(probe, "ok");
     await unlink(probe);
     return new ConversationStore(root);
@@ -215,7 +218,8 @@ export class ConversationStore {
   }
 }
 
-// Only a stopped process or a failed write leaves "sending" on disk, because a send holds the lock.
+// In one instance, only a stopped process or a failed write leaves "sending" on disk, because a send holds the lock.
+// During a deployment, the other instance can still be sending. Its result then replaces "uncertain".
 function markInterruptedSends(entries: Entry[], conversation: string) {
   const interrupted = entries.filter(
     (e): e is MessageEntry => e.kind === "message" && e.delivery === "sending",

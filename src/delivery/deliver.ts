@@ -7,7 +7,7 @@ import {
 } from "../channels/channel.ts";
 import { log } from "../log.ts";
 import type { MessageEntry } from "../record/chat-file.ts";
-import type { Conversation } from "../record/store.ts";
+import type { Conversation, Edit } from "../record/store.ts";
 import { type Segment, toSegments, wordCount } from "./parts.ts";
 
 type Options = {
@@ -121,9 +121,7 @@ function sendRecorded(
       conversation.contact,
       segment,
     );
-    entry.delivery = result.delivery;
-    if (result.ref) entry.ref = result.ref;
-    await edit.save();
+    await saveResult(await edit.reread(), entry, result);
     const where = {
       connection: connection.id,
       contact: conversation.contact,
@@ -136,6 +134,29 @@ function sendRecorded(
     });
     return result.delivery;
   });
+}
+
+// During a deployment, another instance can save the chat while a send waits, so the result goes into a new read.
+async function saveResult(
+  edit: Edit,
+  sent: MessageEntry,
+  result: { delivery: SendOutcome; ref?: string },
+) {
+  const stored = edit.entries.find(
+    (e) =>
+      e.kind === "message" &&
+      e.role === "agent" &&
+      e.turn === sent.turn &&
+      e.at === sent.at,
+  );
+  if (
+    stored?.kind !== "message" ||
+    (stored.delivery !== "sending" && stored.delivery !== "uncertain")
+  )
+    return;
+  stored.delivery = result.delivery;
+  if (result.ref) stored.ref = result.ref;
+  await edit.save();
 }
 
 async function sendWithRetry(

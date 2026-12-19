@@ -7,6 +7,19 @@ import { ConversationStore } from "./store.ts";
 
 const temporaryRoot = () => mkdtemp(join(tmpdir(), "gato-store-"));
 
+describe("ConversationStore.open", () => {
+  test("lets instances that start at the same time on one folder all open it", async () => {
+    const root = await temporaryRoot();
+    const opens = Array.from({ length: 20 }, () =>
+      ConversationStore.open(root),
+    );
+    expect(
+      (await Promise.allSettled(opens)).map((result) => result.status),
+    ).toEqual(Array.from({ length: 20 }, () => "fulfilled"));
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
 describe("ConversationStore reads", () => {
   test("forgets a damaged chat when a later read finds it repaired", async () => {
     const root = await temporaryRoot();
@@ -123,6 +136,37 @@ describe("Conversation.readFromLatestCustomerMessage side effects", () => {
     );
     expect((await chat.readFromLatestCustomerMessage()).damaged).toBe(true);
     expect(store.damagedCount).toBe(1);
+  });
+});
+
+describe("Conversation edits", () => {
+  test("a reread gives what another writer saved and keeps sends on their way", async () => {
+    const [first, sending, other] = [3, 2, 1].map((minutes) =>
+      new Date(Date.now() - minutes * 60_000).toISOString(),
+    );
+    const { chat, file } = await chatWith(customer(first!));
+    const reread = await chat.lock(async (edit) => {
+      edit.add({
+        kind: "message",
+        role: "agent",
+        at: sending!,
+        delivery: "sending",
+        text: "Hi",
+      });
+      await edit.save();
+      await Bun.write(
+        file,
+        `${await Bun.file(file).text()}\n${customer(other!)}`,
+      );
+      return edit.reread();
+    }, new Date(first!));
+    expect(
+      reread.entries.map((e) => [e.at, e.kind === "message" && e.delivery]),
+    ).toEqual([
+      [first, undefined],
+      [sending, "sending"],
+      [other, undefined],
+    ]);
   });
 });
 
