@@ -4,11 +4,13 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
-import { startApp, tempDir } from "./support/app.ts";
+import { readChat, startApp, tempDir, waitUntil } from "./support/app.ts";
+import { messageEvent, sign } from "./support/fake-respondio.ts";
 import {
   certificateFile,
   startFakeTlsGateway,
 } from "./support/fake-tls-gateway.ts";
+import { postOverHttp2 } from "./support/http2-client.ts";
 import { createWorld, type World } from "./support/world.ts";
 
 let world: World;
@@ -59,4 +61,28 @@ test("§10 the harness build uses HTTP/1.1 with an HTTPS service that does not o
     started: true,
     versions: ["1.1"],
   });
+});
+
+test("§10 the harness saves and answers a webhook that a proxy sends over cleartext HTTP/2", async () => {
+  world = await createWorld();
+  const app = await world.start({}, "respondio");
+  const body = JSON.stringify(
+    messageEvent({ contact: 5, traffic: "incoming", text: "Hello" }),
+  );
+
+  const status = await postOverHttp2(
+    `${app.url}/respondio/main/webhook`,
+    {
+      "content-type": "application/json",
+      "x-webhook-signature": sign(body, world.respondio.signingKey),
+    },
+    body,
+  );
+
+  expect(status).toBe(200);
+  await waitUntil(() => world.respondio.sent[0], 5000, "a reply");
+  const chat = await readChat(world.dataDir, "respondio-main", "5");
+  expect(chat.filter((e) => e.tag === "customer").map((e) => e.text)).toEqual([
+    "Hello",
+  ]);
 });
