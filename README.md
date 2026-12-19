@@ -18,7 +18,7 @@ Run `bun check` before you report work done and before each commit.
 
 - Unit tests are next to the code as `*.test.ts`.
 - End-to-end tests are in the top-level `e2e/` folder. A test starts the application as a process with environment variables and a temporary data folder. It uses only the HTTP routes, the data folder, and the network calls of the application.
-- Fake HTTP servers replace the channel platforms, the model gateway, and the MCP servers (`e2e/support/`). Each fake records the calls it receives.
+- Fake HTTP servers replace the channel platforms, the model gateway, and the MCP servers (`e2e/support/`). Each fake records the calls it receives. An HTTPS fake model gateway with the self-signed certificate of `e2e/support/tls/` records the HTTP version of each request.
 - Each test name starts with the `SPECS.md` section that it checks. `e2e/journeys.test.ts` checks the acceptance journeys.
 
 ## Code layout
@@ -149,6 +149,10 @@ The harness keeps lines that it cannot read unchanged. The log event `record.dam
 ## Platform limits and decisions
 
 - The executable uses the ahead-of-time compiler of Bun (`bun compile`), which is experimental. The compiler cannot cross-compile, so each platform builds on its own machine. The executable has no JIT, and it refuses code from strings (`eval`, `new Function`), so zod validates with its own compiled code and does not generate code at run time.
+- `bun start` and the executable send HTTPS requests with the experimental HTTP/2 client of Bun (`--experimental-http2-fetch`). Bun has no configuration file setting for it, so `package.json` sets the flag for both commands. The client offers HTTP/2 and HTTP/1.1 in the TLS handshake, and the service selects one, so a service without HTTP/2 continues to work. Plain `http://` addresses always use HTTP/1.1. OpenRouter, the Telegram Bot API, media downloads, and MCP servers thus use HTTP/2 when they offer it. One connection then carries all requests to a service at the same time, for example the long polling of Telegram and the replies.
+- The respond.io SDK sends its requests with axios through `node:http`, which has only HTTP/1.1, and it has no setting for its transport. Its requests stay on HTTP/1.1. The harness downloads respond.io media with `fetch`, so these downloads use HTTP/2 when the media host offers it.
+- The harness uses no HTTP/3. The `fetch` of Bun can send HTTP/3 only when a request requires it, with no fallback to HTTP/2 or HTTP/1.1. The Telegram Bot API does not offer HTTP/3, and many networks block the UDP traffic of HTTP/3. HTTP/3 gives the most on networks that lose packets, and not on connections from a server that stay open.
+- The HTTP server of the harness (webhooks and `/health`) uses HTTP/1.1. The hosting platform terminates TLS in front of it (`SPECS.md` §10). HTTP/3 needs TLS in the harness. Without TLS, HTTP/2 is available only to a proxy that starts each connection with HTTP/2 ("prior knowledge"). respond.io sends few notifications, so HTTP/2 between the proxy and the harness gives no measurable gain. It would also put the experimental HTTP/2 server of Bun on the path of each notification.
 - Telegram bots cannot see messages that people send from other accounts. The Telegram record has the customer messages and the messages of the bot.
 - Telegram uses long polling (`getUpdates`), so the harness needs no public address for Telegram. A Telegram update is confirmed only after the harness saved it. A bot that has a webhook cannot use long polling.
 - Telegram has no assignment, no internal notes, and no labels. All Telegram conversations are agent-owned, nudge notes stay in the chat folder, and the agent gets no handoff tool.
