@@ -1,4 +1,4 @@
-import { open, readdir, rm, stat, unlink } from "node:fs/promises";
+import { open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import pLimit from "p-limit";
@@ -172,9 +172,10 @@ export class ConversationStore {
   static async open(root: string): Promise<ConversationStore> {
     if (!(await stat(root)).isDirectory())
       throw new Error(`${root} is not a folder`);
-    const probe = join(root, `.write-check-${crypto.randomUUID()}`);
+    const probe = join(root, ".write-check");
     await Bun.write(probe, "ok");
-    await unlink(probe);
+    // An instance that starts at the same time can remove the file first.
+    await rm(probe, { force: true });
     return new ConversationStore(root);
   }
 
