@@ -28,12 +28,12 @@ export function createConversationService(
     });
     pending.track(
       ensureFiles(conversation, connection, entry)
+        .catch((error: unknown) => {
+          log.error("attachment.save_failed", { ...where, error });
+        })
         .then(() => {
           if (message.role === "customer")
             turns.request(conversation, connection, "customer", arrivedAt);
-        })
-        .catch((error: unknown) => {
-          log.error("attachment.save_failed", { ...where, error });
         }),
     );
   };

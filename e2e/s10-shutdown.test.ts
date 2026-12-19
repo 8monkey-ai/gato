@@ -191,3 +191,29 @@ test("§10 a nudge check that runs at SIGTERM starts no more nudges", async () =
   expect(chat.map((e) => e.tag)).toEqual(["customer", "agent"]);
   expect(world.respondio.comments).toEqual([]);
 });
+
+test("§10 at SIGTERM the Telegram adapter records no more updates of its batch, so the next instance gets them", async () => {
+  world = await createWorld();
+  world.llm.respond(() => ({ text: "Hello." }));
+  world.telegram.delaySends(800);
+  const old = await world.start();
+  world.telegram.push(42, { text: "Hi" });
+  await waitUntil(() => world.llm.requests.length);
+  await Bun.sleep(200);
+  world.telegram.push(42, { text: "A" });
+  world.telegram.push(42, { text: "B" });
+  await Bun.sleep(100);
+  old.proc.kill("SIGTERM");
+  expect(await old.proc.exited).toBe(0);
+
+  const customers = async () =>
+    (await readChat(world.dataDir, world.telegram.connectionId, "42"))
+      .filter((e) => e.tag === "customer")
+      .map((e) => e.text);
+  expect(await customers()).toEqual(["Hi", "A"]);
+
+  world.telegram.delaySends(0);
+  await world.start();
+  await waitUntil(async () => (await customers()).length === 3);
+  expect(await customers()).toEqual(["Hi", "A", "B"]);
+});
