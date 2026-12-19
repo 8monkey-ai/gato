@@ -47,8 +47,7 @@ async function retrieve(
   } catch (error) {
     const reason = redact((error as Error).message);
     log.warn("attachment.retrieval_failed", {
-      connection: connection.id,
-      contact: conversation.contact,
+      ...conversation.logFields,
       reason,
     });
     fields = { retrievalError: `The file could not be retrieved: ${reason}` };

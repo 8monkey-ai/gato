@@ -1,6 +1,4 @@
-export type MediaKind = "image" | "video" | "audio" | "document";
-
-export type Segment = { text: string } | { media: MediaKind; url: string };
+import type { MediaKind, Outgoing } from "../channels/channel.ts";
 
 const mediaExtensions: Record<string, MediaKind> = {
   jpg: "image",
@@ -61,8 +59,8 @@ export function toSegments(
   part: string,
   maxTextLength: number,
   sendableMedia: ReadonlySet<MediaKind>,
-): Segment[] {
-  const segments: Segment[] = [];
+): Outgoing[] {
+  const segments: Outgoing[] = [];
   const addText = (text: string) => {
     for (const piece of splitLength(text.trim(), maxTextLength))
       segments.push({ text: piece });
@@ -103,7 +101,7 @@ function splitLength(text: string, max: number): string[] {
   return pieces;
 }
 
-export function wordCount(segment: Segment): number {
+export function wordCount(segment: Outgoing): number {
   return "text" in segment
     ? segment.text.split(/\s+/).filter(Boolean).length
     : 0;

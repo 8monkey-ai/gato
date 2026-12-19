@@ -1,7 +1,7 @@
 import type { Connection } from "./channels/channel.ts";
 import { log } from "./log.ts";
 
-export type Health = () => Record<string, unknown> & { ready: boolean };
+type Health = () => Record<string, unknown> & { ready: boolean };
 
 export function startHttp(
   port: number,

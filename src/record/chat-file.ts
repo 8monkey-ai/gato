@@ -25,7 +25,6 @@ const delivery = z.enum([
   "failed",
   "unsent",
 ]);
-export type Delivery = z.infer<typeof delivery>;
 
 const messageMeta = z.strictObject({
   sender: z.string().optional(),
@@ -67,9 +66,9 @@ type Base = { at: string; text?: string };
 export type MessageEntry = Base & { kind: "message"; role: Role } & z.infer<
     typeof messageMeta
   >;
-export type NoteEntry = Base & { kind: "note" } & z.infer<typeof metas.note>;
-export type ToolEntry = Base & { kind: "tool" } & z.infer<typeof metas.tool>;
-export type TurnEntry = Base & { kind: "turn" } & z.infer<typeof metas.turn>;
+type NoteEntry = Base & { kind: "note" } & z.infer<typeof metas.note>;
+type ToolEntry = Base & { kind: "tool" } & z.infer<typeof metas.tool>;
+type TurnEntry = Base & { kind: "turn" } & z.infer<typeof metas.turn>;
 type DamagedEntry = { kind: "damaged"; at: string; lines: string[] };
 export type Entry =
   MessageEntry | NoteEntry | ToolEntry | TurnEntry | DamagedEntry;

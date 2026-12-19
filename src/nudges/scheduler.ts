@@ -82,7 +82,7 @@ async function attempt(
   conversation: Conversation,
   since: Date,
 ) {
-  const where = { connection: connection.id, contact: conversation.contact };
+  const where = conversation.logFields;
   try {
     if (
       deps.service.isBusy(conversation) ||

@@ -66,11 +66,7 @@ export async function contactSummary(
     return text.trim();
   } catch (error) {
     if (deps.signal.aborted) throw error;
-    log.warn("summary.failed", {
-      connection: conversation.connection,
-      contact: conversation.contact,
-      error,
-    });
+    log.warn("summary.failed", { ...conversation.logFields, error });
     return undefined;
   }
 }

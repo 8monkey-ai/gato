@@ -10,10 +10,11 @@ import { log } from "../../log.ts";
 import {
   type ChannelFactory,
   type Connection,
+  downloadFile,
   type HandoffCause,
   type Outgoing,
   type Receiver,
-  SendError,
+  sendErrorFor,
 } from "../channel.ts";
 import { type Settings, settingsOf } from "./settings.ts";
 import { parseNotification } from "./webhook.ts";
@@ -57,13 +58,16 @@ function connect(settings: Settings) {
       receive = undefined;
       return Promise.resolve();
     },
-    download,
+    download: downloadFile,
     ...contactActions(client, settings),
   };
   return connection;
 }
 
 function contactActions(client: RespondIO, settings: Settings) {
+  const note = async (id: string, text: string) => {
+    await client.comments.create(contactId(id), { text: text.slice(0, 1000) });
+  };
   return {
     async isAgentOwned(id: string) {
       const { assignee } = await client.contacts.get(contactId(id));
@@ -71,16 +75,9 @@ function contactActions(client: RespondIO, settings: Settings) {
     },
     send: (id: string, message: Outgoing) =>
       send(client, contactId(id), message, settings.replyChannelId),
-    async note(id: string, text: string) {
-      await client.comments.create(contactId(id), {
-        text: text.slice(0, 1000),
-      });
-    },
+    note,
     async handoff(id: string, reason: string, cause: HandoffCause) {
-      const text = `${cause === "error" ? "Error" : "Handoff"}: ${reason}`;
-      await client.comments.create(contactId(id), {
-        text: text.slice(0, 1000),
-      });
+      await note(id, `${cause === "error" ? "Error" : "Handoff"}: ${reason}`);
       const { labels } = settings;
       await client.contacts.addTags(contactId(id), [
         labels.handoff,
@@ -142,16 +139,6 @@ function isSigned(body: string, signature: string, key: string) {
   }
 }
 
-async function download(url: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok)
-    throw new Error(`Download failed with HTTP ${response.status}`);
-  return {
-    content: response.body ?? new ReadableStream(),
-    mime: response.headers.get("content-type") ?? undefined,
-  };
-}
-
 async function send(
   client: RespondIO,
   contact: `id:${number}`,
@@ -165,7 +152,13 @@ async function send(
     });
     return String(messageId);
   } catch (error) {
-    throw toSendError(error);
+    if (!(error instanceof RespondIOError) || !error.statusCode)
+      throw sendErrorFor(undefined, "respond.io did not answer");
+    throw sendErrorFor(
+      error.statusCode,
+      `respond.io send failed with HTTP ${error.statusCode}`,
+      error.rateLimitInfo?.retryAfter,
+    );
   }
 }
 
@@ -176,21 +169,4 @@ function toMessage(message: Outgoing): SendMessageRequest["message"] {
     type: "attachment" as const,
     attachment: { type, url: message.url },
   };
-}
-
-function toSendError(error: unknown) {
-  const status = error instanceof RespondIOError ? error.statusCode : 0;
-  if (status === 429) {
-    const retryAfter = (error as RespondIOError).rateLimitInfo?.retryAfter ?? 1;
-    return new SendError(
-      "respond.io rate limit",
-      "temporary",
-      retryAfter * 1000,
-    );
-  }
-  const uncertain = status === 0 || status >= 500;
-  return new SendError(
-    `respond.io send failed with HTTP ${status}`,
-    uncertain ? "uncertain" : "refused",
-  );
 }
