@@ -52,8 +52,6 @@ export function createPreparer(deps: Deps) {
     const text = (
       await modelText(deps, modelId, kind, attachment, data)
     ).trim();
-    if (!text)
-      throw new Error(`The ${kind} preparation model returned no text`);
     await deps.conversation.updateAttachment(entry, attachment, {
       prepared: { model: modelId, text },
     });

@@ -84,7 +84,7 @@ export function transcript(
     .map((entry) => {
       const files = (entry.attachments ?? []).map(
         (a) =>
-          `[${a.kind}${a.name ? ` "${a.name}"` : ""}${a.prepared ? `: ${a.prepared.text}` : ""}]`,
+          `[${a.kind}${a.name ? ` "${a.name}"` : ""}${a.prepared?.text ? `: ${a.prepared.text}` : ""}]`,
       );
       const content = [entry.text, ...files].filter(Boolean).join(" ");
       return `[${format.format(new Date(entry.at))}] ${speaker[entry.role]}: ${content}`;

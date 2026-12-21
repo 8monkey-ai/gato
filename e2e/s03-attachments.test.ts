@@ -132,20 +132,6 @@ test("§3 an audio transcription failure is a processing failure and nothing is 
   expect(world.telegram.sent).toHaveLength(0);
 });
 
-test("§3 an empty audio transcript is a processing failure and nothing is invented", async () => {
-  await startWithFiles({ AUDIO_PREPARATION_MODEL: "test/audio" });
-  world.llm.transcribe(() => ({ text: " " }));
-  world.telegram.push(42, voice);
-
-  await waitUntil(async () => (await chat()).some((e) => e.tag === "turn"));
-  expect((await chat()).find((e) => e.tag === "turn")?.meta.outcome).toBe(
-    "failed",
-  );
-  expect(world.llm.transcriptions).toHaveLength(1);
-  expect(world.llm.mainRequests()).toHaveLength(0);
-  expect(world.telegram.sent).toHaveLength(0);
-});
-
 test("§3 video is recorded and identified to the agent as unsupported", async () => {
   await startWithFiles();
   world.telegram.files.set("video-1", new Uint8Array([1]));

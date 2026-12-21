@@ -100,7 +100,9 @@ async function attachmentPart(
     };
   const preparedPart = (text: string): Part => ({
     type: "text",
-    text: `[${label} attached. ${preparedAs[kind]}: ${text}]`,
+    text: text
+      ? `[${label} attached. ${preparedAs[kind]}: ${text}]`
+      : `[${label}: the preparation model found no content in this attachment]`,
   });
   const saved = prepare.saved(attachment);
   if (saved !== undefined) return preparedPart(saved);
