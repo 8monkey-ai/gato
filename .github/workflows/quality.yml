@@ -17,7 +17,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      # Reads the Bun version from packageManager in package.json. The runner user is not root, so tests that use file modes work.
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
