@@ -1,4 +1,4 @@
-import { open, readdir, rm, stat, unlink } from "node:fs/promises";
+import { open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import pLimit from "p-limit";
@@ -191,7 +191,8 @@ export class ConversationStore {
       throw new Error(`${root} is not a folder`);
     const probe = join(root, ".write-check");
     await Bun.write(probe, "ok");
-    await unlink(probe);
+    // An instance that starts at the same time can remove the file first.
+    await rm(probe, { force: true });
     return new ConversationStore(root);
   }
 
@@ -232,7 +233,7 @@ export class ConversationStore {
   }
 }
 
-// Only a stopped process or a failed write leaves "sending" on disk, because a send holds the lock.
+// A send holds the lock, so "sending" on disk is from a stopped process, a failed write, or the other instance during a deployment.
 function markInterruptedSends(
   entries: Entry[],
   logFields: Conversation["logFields"],

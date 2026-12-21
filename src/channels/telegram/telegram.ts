@@ -77,6 +77,7 @@ async function poll(
         signal as Parameters<Api["getUpdates"]>[1],
       );
       for (const update of updates) {
+        if (signal.aborted) return;
         const message = toIncoming(update);
         if (message) await receive(connection, message);
         offset = update.update_id + 1;

@@ -22,6 +22,8 @@ function createState() {
     sendFailures: [] as number[],
     files: new Map<string, Uint8Array>(),
     sendDelayMs: 0,
+    lookups: 0,
+    lookupDelayMs: 0,
     nextMessage: 5000,
   };
 }
@@ -53,7 +55,9 @@ function routes(state: State) {
         ? new Response(bytes, { headers })
         : new Response("gone", { status: 404 });
     },
-    "/v2/contact/:id": (request: Request) => {
+    "/v2/contact/:id": async (request: Request) => {
+      state.lookups++;
+      if (state.lookupDelayMs) await Bun.sleep(state.lookupDelayMs);
       const contact = contactOf(request.params.id);
       return Response.json({
         id: Number(contact),
@@ -101,6 +105,10 @@ export function startFakeRespondio(signingKey = "signing-key") {
     failNextSend: (status: number) => state.sendFailures.push(status),
     setSendDelay(ms: number) {
       state.sendDelayMs = ms;
+    },
+    lookups: () => state.lookups,
+    setLookupDelay(ms: number) {
+      state.lookupDelayMs = ms;
     },
     stop: () => server.stop(true),
   };

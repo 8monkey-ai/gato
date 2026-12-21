@@ -26,6 +26,7 @@ function createState(token: string) {
     actions: [] as { chat_id: string; at: number }[],
     files: new Map<string, Uint8Array>(),
     fileDelayMs: 0,
+    sendDelayMs: 0,
     failures: [] as Failure[],
     nextUpdate: 1,
     nextMessage: 1000,
@@ -65,8 +66,10 @@ function send(state: State, method: keyof typeof sendMethods, body: Body) {
 }
 
 async function call(state: State, method: string, body: Body) {
-  if (method in sendMethods)
+  if (method in sendMethods) {
+    await Bun.sleep(state.sendDelayMs);
     return send(state, method as keyof typeof sendMethods, body);
+  }
   if (method === "getMe") {
     return ok({
       id: Number(state.token.split(":")[0]),
@@ -130,6 +133,9 @@ export function startFakeTelegram(token = "111:TEST-TOKEN") {
     files: state.files,
     delayFiles(ms: number) {
       state.fileDelayMs = ms;
+    },
+    delaySends(ms: number) {
+      state.sendDelayMs = ms;
     },
     failNext(method: string, status: number, after = 0) {
       state.failures.push({ method, status, after });

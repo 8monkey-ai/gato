@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { chmod, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { readChat, waitUntil } from "./support/app.ts";
@@ -192,6 +192,23 @@ test("§3 a failed retrieval keeps the message and its reference visible", async
   }[];
   expect(image?.source).toBe("missing");
   expect(image?.retrievalError).toStartWith("The file could not be retrieved");
+});
+
+test("§3 a customer message still gets its turn when its attachment result cannot be saved", async () => {
+  const app = await startWithFiles();
+  world.telegram.delayFiles(300);
+  world.telegram.push(42, photo);
+  await app.waitForLog("message.recorded");
+  const folder = join(world.dataDir, world.telegram.connectionId, "42");
+  await chmod(folder, 0o555);
+  await app.waitForLog("attachment.save_failed");
+  await chmod(folder, 0o755);
+  await waitUntil(() => world.telegram.sent.length);
+
+  expect(world.telegram.sent.map((s) => s.text)).toEqual(["Nice."]);
+  const [customer] = await chat();
+  const [image] = customer?.meta.attachments as { file?: string }[];
+  expect(image?.file).toStartWith("attachments/");
 });
 
 test("§3 an operator attachment stays in history, attributed to the human colleague", async () => {

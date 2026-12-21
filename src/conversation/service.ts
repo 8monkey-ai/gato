@@ -11,9 +11,9 @@ export function createConversationService(
   runTurn: RunTurn,
 ) {
   const turns = createTurnQueue(runTurn);
-  const background = new Set<Promise<void>>();
+  const pending = createPending();
 
-  const receive = async (connection: Connection, message: IncomingMessage) => {
+  const accept = async (connection: Connection, message: IncomingMessage) => {
     const arrivedAt = Date.now();
     const conversation = store.get(connection.id, message.contact);
     const entry = await record(conversation, message, () => {
@@ -25,22 +25,60 @@ export function createConversationService(
       ref: message.ref,
       role: message.role,
     });
-    const followUp = ensureFiles(conversation, connection, entry).then(() => {
-      if (message.role === "customer")
-        turns.request(conversation, connection, "customer", arrivedAt);
-    });
-    background.add(followUp);
-    void followUp.finally(() => background.delete(followUp));
+    pending.track(
+      ensureFiles(conversation, connection, entry)
+        .catch((error: unknown) => {
+          log.error("attachment.save_failed", {
+            ...conversation.logFields,
+            error,
+          });
+        })
+        .then(() => {
+          if (message.role === "customer")
+            turns.request(conversation, connection, "customer", arrivedAt);
+        }),
+    );
   };
 
   return {
-    receive,
+    receive: (connection: Connection, message: IncomingMessage) => {
+      const task = accept(connection, message);
+      pending.track(task);
+      return task;
+    },
     requestTurn: turns.request,
     isBusy: turns.isBusy,
-    stop: async (graceMs: number) => {
-      await Promise.all([turns.stop(graceMs), ...background]);
+    stop: (graceMs: number) => stop(turns, pending, graceMs),
+  };
+}
+
+// Messages that are still being recorded, and the downloads that come before their turns.
+function createPending() {
+  const work = new Set<Promise<unknown>>();
+  return {
+    track(task: Promise<unknown>) {
+      work.add(task);
+      const done = () => work.delete(task);
+      task.then(done, done);
+    },
+    async settled() {
+      while (work.size) await Promise.allSettled(work);
     },
   };
+}
+
+// Work that was accepted before the stop still gets its turn within the bound.
+async function stop(
+  turns: ReturnType<typeof createTurnQueue>,
+  pending: ReturnType<typeof createPending>,
+  graceMs: number,
+) {
+  const bound = Promise.withResolvers<void>();
+  const timer = setTimeout(bound.resolve, graceMs);
+  await Promise.race([pending.settled().then(turns.idle), bound.promise]);
+  clearTimeout(timer);
+  turns.close();
+  await turns.idle();
 }
 
 export type ConversationService = ReturnType<typeof createConversationService>;

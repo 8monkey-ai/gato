@@ -1,12 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import {
-  readChat,
-  stalled,
-  startApp,
-  waitUntil,
-  writeChat,
-} from "./support/app.ts";
+import { stalled, startApp, waitUntil, writeChat } from "./support/app.ts";
 import { systemText } from "./support/fake-openrouter.ts";
 import { messageEvent, notify } from "./support/fake-respondio.ts";
 import { createWorld, type World } from "./support/world.ts";
@@ -116,50 +110,6 @@ test("§10 logs connect the work without credentials or message text", async () 
   expect(
     app.logs.filter((l) => l.contact === "42").map((l) => l.event),
   ).toContain("message.recorded");
-});
-
-test("§10 shutdown lets a running turn finish within the bound and refuses new work", async () => {
-  world = await createWorld();
-  world.llm.respond(() => ({ text: "Done in time.", hangMs: 600 }));
-  const app = await world.start({}, "respondio");
-  await notify(
-    app.url,
-    "main",
-    messageEvent({ contact: 5, traffic: "incoming", text: "Hi" }),
-    world.respondio.signingKey,
-  );
-  await waitUntil(() => world.llm.requests.length);
-  app.proc.kill("SIGTERM");
-  await Bun.sleep(100);
-
-  const late = await notify(
-    app.url,
-    "main",
-    messageEvent({ contact: 5, traffic: "incoming", text: "Late" }),
-    world.respondio.signingKey,
-  );
-  expect(late.status).toBe(503);
-  expect(await app.proc.exited).toBe(0);
-  expect(world.respondio.sent.map((s) => s.message.text)).toEqual([
-    "Done in time.",
-  ]);
-});
-
-test("§10 work that passes the shutdown bound stops and stays recorded", async () => {
-  world = await createWorld();
-  world.llm.respond(() => ({ text: "Never sent.", hangMs: 5000 }));
-  const app = await world.start({ SHUTDOWN_TIMEOUT_SECONDS: "0.3" });
-  world.telegram.push(42, { text: "Hi" });
-  await waitUntil(() => world.llm.requests.length);
-  const stoppedAt = Date.now();
-  await app.stop();
-
-  expect(Date.now() - stoppedAt).toBeLessThan(2000);
-  const chat = await readChat(world.dataDir, world.telegram.connectionId, "42");
-  expect(chat.map((e) => [e.tag, e.meta.outcome])).toEqual([
-    ["customer", undefined],
-    ["turn", "superseded"],
-  ]);
 });
 
 test("§10 each model call tells the gateway its call type and contact", async () => {

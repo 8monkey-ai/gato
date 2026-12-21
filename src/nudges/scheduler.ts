@@ -33,7 +33,7 @@ export function startNudges(deps: Deps) {
       await sleep(deps.config.nudges.intervalMs, undefined, {
         signal: stop.signal,
       });
-      await check(deps);
+      await check(deps, stop.signal);
     }
   };
   const running = deps.config.nudges.enabled
@@ -63,7 +63,7 @@ function isDue({ entries, damaged }: Chat, config: Config) {
   );
 }
 
-async function check(deps: Deps) {
+async function check(deps: Deps, signal: AbortSignal) {
   const { hours, milestonesMs } = deps.config.nudges;
   if (hours && !withinHours(new Date(), hours, deps.config.timezone)) return;
   const since = windowStart(milestonesMs, Date.now());
@@ -71,7 +71,7 @@ async function check(deps: Deps) {
     await pLimit(8).map(
       await deps.store.changedSince(connection.id, since),
       (conversation) =>
-        attempt(deps, connection, conversation, new Date(since)),
+        attempt(deps, connection, conversation, new Date(since), signal),
     );
   }
 }
@@ -81,17 +81,23 @@ async function attempt(
   connection: Connection,
   conversation: Conversation,
   since: Date,
+  signal: AbortSignal,
 ) {
   const where = conversation.logFields;
   try {
     if (
+      signal.aborted ||
       deps.service.isBusy(conversation) ||
       !isDue(await conversation.readFromLatestCustomerMessage(), deps.config) ||
       !(await connection.isAgentOwned(conversation.contact))
     )
       return;
     const noted = await conversation.lock(async (edit) => {
-      if (!isDue(edit, deps.config) || deps.service.isBusy(conversation))
+      if (
+        signal.aborted ||
+        !isDue(edit, deps.config) ||
+        deps.service.isBusy(conversation)
+      )
         return false;
       edit.add({
         kind: "note",

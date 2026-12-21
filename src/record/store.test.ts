@@ -7,6 +7,19 @@ import { ConversationStore } from "./store.ts";
 
 const temporaryRoot = () => mkdtemp(join(tmpdir(), "gato-store-"));
 
+describe("ConversationStore.open", () => {
+  test("lets instances that start at the same time on one folder all open it", async () => {
+    const root = await temporaryRoot();
+    const opens = Array.from({ length: 20 }, () =>
+      ConversationStore.open(root),
+    );
+    expect(
+      (await Promise.allSettled(opens)).map((result) => result.status),
+    ).toEqual(Array.from({ length: 20 }, () => "fulfilled"));
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
 describe("ConversationStore reads", () => {
   test("forgets a damaged chat when a later read finds it repaired", async () => {
     const root = await temporaryRoot();

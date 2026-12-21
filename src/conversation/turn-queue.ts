@@ -19,14 +19,14 @@ type State = {
 
 export function createTurnQueue(runTurn: RunTurn) {
   const states = new Map<string, State>();
-  let stopping = false;
+  let closed = false;
 
   const drain = async (
     conversation: Conversation,
     connection: Connection,
     state: State,
   ) => {
-    while (state.wanted && !stopping) {
+    while (state.wanted && !closed) {
       const { trigger, pacingFrom } = state.wanted;
       state.wanted = undefined;
       state.controller = new AbortController();
@@ -49,20 +49,18 @@ export function createTurnQueue(runTurn: RunTurn) {
     ) => {
       const state = states.get(conversation.id) ?? {};
       const busy = state.running || state.wanted;
-      if (stopping || (trigger === "nudge" && busy)) return;
+      if (closed || (trigger === "nudge" && busy)) return;
       if (trigger === "customer" || !state.wanted)
         state.wanted = { trigger, pacingFrom };
       states.set(conversation.id, state);
       state.running ??= drain(conversation, connection, state);
     },
-    stop: async (graceMs: number) => {
-      stopping = true;
-      const timer = setTimeout(() => {
-        for (const s of states.values()) s.controller?.abort("shutdown");
-      }, graceMs);
-      await Promise.all([...states.values()].flatMap((s) => s.running ?? []));
-      clearTimeout(timer);
+    close: () => {
+      closed = true;
+      for (const s of states.values()) s.controller?.abort("shutdown");
     },
+    idle: () =>
+      Promise.all([...states.values()].flatMap((s) => s.running ?? [])),
     interrupt: (conversation: Conversation) =>
       states.get(conversation.id)?.controller?.abort("interrupted"),
     isBusy: (conversation: Conversation) =>
