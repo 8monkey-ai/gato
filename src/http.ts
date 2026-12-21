@@ -31,6 +31,7 @@ export function startHttp(
   }
   return Bun.serve({
     port,
+    http2: true,
     routes: {
       ...routes,
       "/health": () => {
