@@ -11,7 +11,7 @@ import { startHttp } from "./http.ts";
 import { log, protectSecret } from "./log.ts";
 import { startNudges } from "./nudges/scheduler.ts";
 import { ConversationStore } from "./record/store.ts";
-import { connectMcp, mcpServersFromEnv } from "./tools/mcp.ts";
+import { checkMcp, mcpServersFromEnv } from "./tools/mcp.ts";
 
 // The closed set of channel adapters that this build links.
 const channels: ChannelFactory[] = [telegram, respondio];
@@ -21,10 +21,7 @@ async function prepare(env: Env) {
   protectSecret(config.openrouter.apiKey);
   reportInputProblems(await loadInputs(config));
   const mcpServers = mcpServersFromEnv(env);
-  await Promise.all([
-    checkModels(config),
-    ...mcpServers.map(async (s) => (await connectMcp(s)).close()),
-  ]);
+  await Promise.all([checkModels(config), ...mcpServers.map(checkMcp)]);
   const store = await ConversationStore.open(config.conversationsDir);
   const connections = (
     await Promise.all(channels.map((create) => create(env)))
