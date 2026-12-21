@@ -19,7 +19,9 @@ type Options = {
 export async function openTools(options: Options): Promise<OpenTools> {
   const external = await Promise.all(
     options.mcpServers.map((server) =>
-      optional(server.name, () => connectMcp(server)),
+      optional(server.name, () =>
+        connectMcp(server, options.conversation.contact),
+      ),
     ),
   );
   const opened = external.filter((tools) => tools !== undefined);
@@ -75,14 +77,11 @@ function builtinTools({
       description: prompts["tool-handoff"],
       inputSchema: z.object({ reason: z.string().min(1) }),
       execute: async ({ reason }) => {
-        await conversation.lock(async (edit) => {
-          edit.add({
-            kind: "note",
-            author: "agent",
-            at: new Date().toISOString(),
-            text: `Handoff: ${reason}`,
-          });
-          await edit.save();
+        await conversation.append({
+          kind: "note",
+          author: "agent",
+          at: new Date().toISOString(),
+          text: `Handoff: ${reason}`,
         });
         await handoff(conversation.contact, reason, "out-of-scope");
         return "A human colleague was asked to take over.";

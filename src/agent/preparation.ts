@@ -11,8 +11,6 @@ import type { Attachment, MessageEntry } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
 import type { Prompts } from "./prompts.ts";
 
-export class PreparationError extends Error {}
-
 type PreparedKind = keyof Config["models"]["preparation"];
 
 const defaultMediaTypes: Record<PreparedKind, string> = {
@@ -38,23 +36,24 @@ type Deps = {
 };
 
 export function createPreparer(deps: Deps) {
-  const modelFor = (kind: string) =>
-    isPreparedKind(kind) ? deps.models[kind] : undefined;
+  const preparationFor = (kind: string) => {
+    if (!isPreparedKind(kind)) return undefined;
+    const modelId = deps.models[kind];
+    return modelId ? { kind, modelId } : undefined;
+  };
   const prepare = async (
     entry: MessageEntry,
     attachment: Attachment,
     data: Uint8Array,
   ): Promise<string | undefined> => {
-    const kind = attachment.kind;
-    const modelId = modelFor(kind);
-    if (!modelId || !isPreparedKind(kind)) return undefined;
+    const preparation = preparationFor(attachment.kind);
+    if (!preparation) return undefined;
+    const { kind, modelId } = preparation;
     const text = (
       await modelText(deps, modelId, kind, attachment, data)
     ).trim();
     if (!text)
-      throw new PreparationError(
-        `The ${kind} preparation model returned no text`,
-      );
+      throw new Error(`The ${kind} preparation model returned no text`);
     await deps.conversation.updateAttachment(entry, attachment, {
       prepared: { model: modelId, text },
     });
@@ -62,7 +61,7 @@ export function createPreparer(deps: Deps) {
   };
   return {
     saved: (attachment: Attachment) =>
-      modelFor(attachment.kind) ? attachment.prepared?.text : undefined,
+      preparationFor(attachment.kind) ? attachment.prepared?.text : undefined,
     prepare,
   };
 }

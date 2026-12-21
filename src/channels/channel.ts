@@ -1,4 +1,3 @@
-import type { MediaKind } from "../delivery/parts.ts";
 import type { Env } from "../env.ts";
 import type { AttachmentKind, Role } from "../record/chat-file.ts";
 
@@ -27,6 +26,8 @@ export type Receiver = (
   message: IncomingMessage,
 ) => Promise<void>;
 
+export type MediaKind = Exclude<AttachmentKind, "other">;
+
 export type Outgoing = { text: string } | { media: MediaKind; url: string };
 
 export class SendError extends Error {
@@ -37,6 +38,28 @@ export class SendError extends Error {
   ) {
     super(message);
   }
+}
+
+// Without a status, the platform did not answer, so the message can have arrived.
+export function sendErrorFor(
+  status: number | undefined,
+  message: string,
+  retryAfterSeconds = 1,
+) {
+  if (status === 429)
+    return new SendError(message, "temporary", retryAfterSeconds * 1000);
+  const uncertain = status === undefined || status >= 500;
+  return new SendError(message, uncertain ? "uncertain" : "refused");
+}
+
+export async function downloadFile(url: string) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok)
+    throw new Error(`Download failed with HTTP ${response.status}`);
+  return {
+    content: response.body ?? new ReadableStream<Uint8Array>(),
+    mime: response.headers.get("content-type") ?? undefined,
+  };
 }
 
 export type HandoffCause = "out-of-scope" | "error";
