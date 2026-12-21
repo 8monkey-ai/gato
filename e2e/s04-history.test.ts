@@ -84,7 +84,10 @@ test("§4 startup reads no chat, and a damaged history is reported when it is re
   world.telegram.push(2, { text: "Hi" });
   await waitUntil(() => world.telegram.sent.length === 2);
   const report = await app.waitForLog("record.damaged");
-  expect(report.conversation).toBe(`${world.telegram.connectionId}/1`);
+  expect(report).toMatchObject({
+    connection: world.telegram.connectionId,
+    contact: "1",
+  });
   expect(await damagedCount()).toBe(1);
   const text = await Bun.file(
     join(world.dataDir, world.telegram.connectionId, "1", "chat.txt"),

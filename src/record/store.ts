@@ -15,7 +15,7 @@ import {
 import { openPartitions } from "./partitions.ts";
 import { readText, writeAtomic } from "./text-file.ts";
 
-export type Summary = { at: string; text: string };
+type Summary = { at: string; text: string };
 
 export type Chat = { entries: readonly Entry[]; damaged: boolean };
 
@@ -43,6 +43,10 @@ export class Conversation {
     return `${this.connection}/${this.contact}`;
   }
 
+  get logFields() {
+    return { connection: this.connection, contact: this.contact };
+  }
+
   // `since` is the earliest time of the entries that the work uses. Earlier entries can be missing.
   lock<T>(
     work: (edit: Edit) => T | Promise<T>,
@@ -58,6 +62,13 @@ export class Conversation {
       if (locks.get(this.id) === tail) locks.delete(this.id);
     });
     return result;
+  }
+
+  append(entry: Entry) {
+    return this.lock(async (edit) => {
+      edit.add(entry);
+      await edit.save();
+    }, new Date(entry.at));
   }
 
   read(since?: Date): Promise<Chat> {
@@ -105,7 +116,7 @@ export class Conversation {
     const damaged = entries.filter((e) => e.kind === "damaged").length;
     this.#report(damaged);
     const save = () => record.save(entries);
-    if (markInterruptedSends(entries, this.id)) await save();
+    if (markInterruptedSends(entries, this.logFields)) await save();
     return {
       entries,
       damaged: damaged > 0,
@@ -127,7 +138,7 @@ export class Conversation {
       known.delete(this.id);
     } else if (!known.has(this.id)) {
       known.add(this.id);
-      log.error("record.damaged", { conversation: this.id, entries: damaged });
+      log.error("record.damaged", { ...this.logFields, entries: damaged });
     }
   }
 
@@ -222,14 +233,17 @@ export class ConversationStore {
 }
 
 // Only a stopped process or a failed write leaves "sending" on disk, because a send holds the lock.
-function markInterruptedSends(entries: Entry[], conversation: string) {
+function markInterruptedSends(
+  entries: Entry[],
+  logFields: Conversation["logFields"],
+) {
   const interrupted = entries.filter(
     (e): e is MessageEntry => e.kind === "message" && e.delivery === "sending",
   );
   for (const entry of interrupted) {
     entry.delivery = "uncertain";
     log.warn("delivery.uncertain_after_restart", {
-      conversation,
+      ...logFields,
       at: entry.at,
     });
   }

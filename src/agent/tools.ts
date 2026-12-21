@@ -77,14 +77,11 @@ function builtinTools({
       description: prompts["tool-handoff"],
       inputSchema: z.object({ reason: z.string().min(1) }),
       execute: async ({ reason }) => {
-        await conversation.lock(async (edit) => {
-          edit.add({
-            kind: "note",
-            author: "agent",
-            at: new Date().toISOString(),
-            text: `Handoff: ${reason}`,
-          });
-          await edit.save();
+        await conversation.append({
+          kind: "note",
+          author: "agent",
+          at: new Date().toISOString(),
+          text: `Handoff: ${reason}`,
         });
         await handoff(conversation.contact, reason, "out-of-scope");
         return "A human colleague was asked to take over.";

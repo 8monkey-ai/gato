@@ -21,8 +21,7 @@ export function createConversationService(
     });
     if (!entry) return;
     log.info("message.recorded", {
-      connection: connection.id,
-      contact: message.contact,
+      ...conversation.logFields,
       ref: message.ref,
       role: message.role,
     });
