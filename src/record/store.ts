@@ -29,6 +29,8 @@ type Shared = { locks: Map<string, Promise<unknown>>; damaged: Set<string> };
 
 const safeId = /^[A-Za-z0-9_-]{1,128}$/;
 
+const maxAttachmentBytes = 20 * 1024 * 1024;
+
 export class Conversation {
   constructor(
     readonly connection: string,
@@ -136,7 +138,7 @@ export class Conversation {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
     const path = join(this.dir, file);
     try {
-      await Bun.write(path, content);
+      await Bun.write(path, content.pipeThrough(sizeLimit()));
     } catch (error) {
       await rm(path, { force: true });
       throw error;
@@ -144,11 +146,15 @@ export class Conversation {
     return file;
   }
 
-  readAttachment(file: string): Promise<Uint8Array> {
+  // Gives no content for a file over the attachment limit, for example from an import.
+  readAttachment(file: string): Promise<Uint8Array | undefined> {
     if (!/^attachments\/(?!\.\.?$)[^/\\]+$/.test(file)) {
       throw new Error(`Attachment path is outside the chat folder: ${file}`);
     }
-    return Bun.file(join(this.dir, file)).bytes();
+    const attachment = Bun.file(join(this.dir, file));
+    return attachment.size > maxAttachmentBytes
+      ? Promise.resolve(undefined)
+      : attachment.bytes();
   }
 
   async readSummary(): Promise<Summary | undefined> {
@@ -259,6 +265,20 @@ function parseSummary(content: string): Summary | undefined {
   return at && !Number.isNaN(at.getTime())
     ? { at: at.toISOString(), text: match[2] ?? "" }
     : undefined;
+}
+
+function sizeLimit() {
+  let size = 0;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > maxAttachmentBytes)
+        throw new Error(
+          `The file is larger than ${maxAttachmentBytes / 1024 / 1024} MB`,
+        );
+      controller.enqueue(chunk);
+    },
+  });
 }
 
 function safeFileName(name: string): string {
