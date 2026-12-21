@@ -3,7 +3,8 @@ import { createDelivery } from "../delivery/deliver.ts";
 import { log, redact } from "../log.ts";
 import type { Outcome, Trigger } from "../record/chat-file.ts";
 import type { Conversation } from "../record/store.ts";
-import { type AgentDeps, generate, loadInputs, type Turn } from "./generate.ts";
+import { type AgentDeps, generate, type Turn } from "./generate.ts";
+import { type Inputs, loadInputs } from "./inputs.ts";
 import { type Budget, createBudget, withCallMetadata } from "./models.ts";
 
 type Stopped = "failed" | "uncertain" | undefined;
@@ -19,12 +20,7 @@ export function createTurnRunner(deps: AgentDeps) {
   ) => {
     const started = new Date();
     const id = crypto.randomUUID().slice(0, 8);
-    const where = {
-      connection: connection.id,
-      contact: conversation.contact,
-      turn: id,
-      trigger,
-    };
+    const where = { ...conversation.logFields, turn: id, trigger };
     const owned = await ownedInputs(deps, conversation, connection, where);
     if (!owned) return;
     log.info("turn.started", where);
@@ -104,7 +100,7 @@ async function isAgentOwned(
 async function execute(
   deps: AgentDeps,
   turn: Turn,
-  inputs: ReturnType<typeof loadInputs>,
+  inputs: Promise<Inputs>,
   interruption: AbortSignal,
 ): Promise<Result> {
   let generated = false;
@@ -161,17 +157,14 @@ async function finish(
 ) {
   const level = isFailure(outcome) ? "error" : "info";
   log[level]("turn.ended", { ...where, outcome, detail });
-  await turn.conversation.lock(async (edit) => {
-    edit.add({
-      kind: "turn",
-      at: new Date().toISOString(),
-      turn: turn.id,
-      trigger: turn.trigger,
-      outcome,
-      started: started.toISOString(),
-      text: detail,
-    });
-    await edit.save();
+  await turn.conversation.append({
+    kind: "turn",
+    at: new Date().toISOString(),
+    turn: turn.id,
+    trigger: turn.trigger,
+    outcome,
+    started: started.toISOString(),
+    text: detail,
   });
   if (turn.trigger !== "customer" || !isFailure(outcome)) return;
   if (stopped === "uncertain" || !turn.connection.handoff) return;

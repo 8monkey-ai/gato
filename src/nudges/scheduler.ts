@@ -83,7 +83,7 @@ async function attempt(
   since: Date,
   signal: AbortSignal,
 ) {
-  const where = { connection: connection.id, contact: conversation.contact };
+  const where = conversation.logFields;
   try {
     if (
       signal.aborted ||

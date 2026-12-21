@@ -81,8 +81,6 @@ export function withCallMetadata(
   });
 }
 
-export class WorkLimitError extends Error {}
-
 export function createBudget(
   limits: Config["turn"],
   interruption: AbortSignal,
@@ -91,7 +89,7 @@ export function createBudget(
   let calls = 0;
   const count = () => {
     if (++calls > limits.maxModelCalls) {
-      throw new WorkLimitError(
+      throw new Error(
         `The turn reached its limit of ${limits.maxModelCalls} model calls`,
       );
     }

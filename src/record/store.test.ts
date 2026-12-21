@@ -150,7 +150,7 @@ describe("ConversationStore files", () => {
       "../../etc/passwd",
     );
     expect(file).toMatch(/^attachments\/[0-9a-f]{8}-passwd$/);
-    expect([...(await chat.readAttachment(file))]).toEqual([1, 2]);
+    expect([...((await chat.readAttachment(file)) ?? [])]).toEqual([1, 2]);
     expect(() => chat.readAttachment("../chat.txt")).toThrow();
   });
 
@@ -187,5 +187,41 @@ describe("ConversationStore files", () => {
   test("rejects unsafe identifiers", async () => {
     const store = await ConversationStore.open(await temporaryRoot());
     expect(() => store.get("c", "../x")).toThrow();
+  });
+});
+
+describe("ConversationStore attachment limit", () => {
+  test("refuses an attachment larger than 20 MB and keeps no partial file", async () => {
+    const root = await temporaryRoot();
+    const chat = (await ConversationStore.open(root)).get("c", "1");
+    const content = new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]).stream();
+    await expect(chat.writeAttachment(content, "big.pdf")).rejects.toThrow(
+      "The file is larger than 20 MB",
+    );
+    expect(await readdir(join(root, "c/1/attachments"))).toEqual([]);
+  });
+
+  test("stores an attachment of exactly 20 MB", async () => {
+    const chat = (await ConversationStore.open(await temporaryRoot())).get(
+      "c",
+      "1",
+    );
+    const file = await chat.writeAttachment(
+      new Blob([new Uint8Array(20 * 1024 * 1024)]).stream(),
+      "big.pdf",
+    );
+    expect((await chat.readAttachment(file))?.byteLength).toBe(
+      20 * 1024 * 1024,
+    );
+  });
+
+  test("gives no content for a stored attachment larger than 20 MB", async () => {
+    const root = await temporaryRoot();
+    await Bun.write(
+      join(root, "c/1/attachments/big.pdf"),
+      new Uint8Array(20 * 1024 * 1024 + 1),
+    );
+    const chat = (await ConversationStore.open(root)).get("c", "1");
+    expect(await chat.readAttachment("attachments/big.pdf")).toBeUndefined();
   });
 });

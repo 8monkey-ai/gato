@@ -7,9 +7,11 @@ import { log, protectSecret } from "../../log.ts";
 import {
   type ChannelFactory,
   type Connection,
+  downloadFile,
+  type MediaKind,
   type Outgoing,
   type Receiver,
-  SendError,
+  sendErrorFor,
 } from "../channel.ts";
 import { toIncoming } from "./updates.ts";
 
@@ -47,17 +49,11 @@ async function connect(token: string, apiRoot: string): Promise<Connection> {
     send: (chat, message) => send(api, chat, message),
     async download(fileId) {
       const file = await api.getFile(fileId);
-      const response = await fetch(
+      // The update gives the file type, so the content type of the file server is not used.
+      const { content } = await downloadFile(
         `${apiRoot}/file/bot${token}/${file.file_path}`,
-        {
-          signal: AbortSignal.timeout(60_000),
-        },
       );
-      if (!response.ok)
-        throw new Error(
-          `Telegram file download failed with HTTP ${response.status}`,
-        );
-      return { content: response.body ?? new ReadableStream() };
+      return { content };
     },
     async typing(chat) {
       await api.sendChatAction(chat, "typing");
@@ -95,6 +91,13 @@ async function poll(
   }
 }
 
+const sendMedia = {
+  image: "sendPhoto",
+  video: "sendVideo",
+  audio: "sendAudio",
+  document: "sendDocument",
+} as const satisfies Record<MediaKind, keyof Api>;
+
 async function send(
   api: Api,
   chat: string,
@@ -104,27 +107,15 @@ async function send(
     const sent =
       "text" in message
         ? await api.sendMessage(chat, message.text)
-        : message.media === "image"
-          ? await api.sendPhoto(chat, message.url)
-          : message.media === "video"
-            ? await api.sendVideo(chat, message.url)
-            : message.media === "audio"
-              ? await api.sendAudio(chat, message.url)
-              : await api.sendDocument(chat, message.url);
+        : await api[sendMedia[message.media]](chat, message.url);
     return String(sent.message_id);
   } catch (error) {
     if (!(error instanceof GrammyError))
-      throw new SendError("Telegram did not answer", "uncertain");
-    if (error.error_code === 429) {
-      throw new SendError(
-        error.description,
-        "temporary",
-        (error.parameters.retry_after ?? 1) * 1000,
-      );
-    }
-    throw new SendError(
+      throw sendErrorFor(undefined, "Telegram did not answer");
+    throw sendErrorFor(
+      error.error_code,
       error.description,
-      error.error_code >= 500 ? "uncertain" : "refused",
+      error.parameters.retry_after,
     );
   }
 }

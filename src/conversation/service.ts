@@ -20,16 +20,18 @@ export function createConversationService(
       if (message.role === "customer") turns.interrupt(conversation);
     });
     if (!entry) return;
-    const where = { connection: connection.id, contact: message.contact };
     log.info("message.recorded", {
-      ...where,
+      ...conversation.logFields,
       ref: message.ref,
       role: message.role,
     });
     pending.track(
       ensureFiles(conversation, connection, entry)
         .catch((error: unknown) => {
-          log.error("attachment.save_failed", { ...where, error });
+          log.error("attachment.save_failed", {
+            ...conversation.logFields,
+            error,
+          });
         })
         .then(() => {
           if (message.role === "customer")

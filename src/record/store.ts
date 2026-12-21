@@ -15,7 +15,7 @@ import {
 import { openPartitions } from "./partitions.ts";
 import { readText, writeAtomic } from "./text-file.ts";
 
-export type Summary = { at: string; text: string };
+type Summary = { at: string; text: string };
 
 export type Chat = { entries: readonly Entry[]; damaged: boolean };
 
@@ -29,6 +29,8 @@ type Shared = { locks: Map<string, Promise<unknown>>; damaged: Set<string> };
 
 const safeId = /^[A-Za-z0-9_-]{1,128}$/;
 
+const maxAttachmentBytes = 20 * 1024 * 1024;
+
 export class Conversation {
   constructor(
     readonly connection: string,
@@ -39,6 +41,10 @@ export class Conversation {
 
   get id() {
     return `${this.connection}/${this.contact}`;
+  }
+
+  get logFields() {
+    return { connection: this.connection, contact: this.contact };
   }
 
   // `since` is the earliest time of the entries that the work uses. Earlier entries can be missing.
@@ -56,6 +62,13 @@ export class Conversation {
       if (locks.get(this.id) === tail) locks.delete(this.id);
     });
     return result;
+  }
+
+  append(entry: Entry) {
+    return this.lock(async (edit) => {
+      edit.add(entry);
+      await edit.save();
+    }, new Date(entry.at));
   }
 
   read(since?: Date): Promise<Chat> {
@@ -103,7 +116,7 @@ export class Conversation {
     const damaged = entries.filter((e) => e.kind === "damaged").length;
     this.#report(damaged);
     const save = () => record.save(entries);
-    if (markInterruptedSends(entries, this.id)) await save();
+    if (markInterruptedSends(entries, this.logFields)) await save();
     return {
       entries,
       damaged: damaged > 0,
@@ -125,7 +138,7 @@ export class Conversation {
       known.delete(this.id);
     } else if (!known.has(this.id)) {
       known.add(this.id);
-      log.error("record.damaged", { conversation: this.id, entries: damaged });
+      log.error("record.damaged", { ...this.logFields, entries: damaged });
     }
   }
 
@@ -136,7 +149,7 @@ export class Conversation {
     const file = `attachments/${crypto.randomUUID().slice(0, 8)}-${safeFileName(name)}`;
     const path = join(this.dir, file);
     try {
-      await Bun.write(path, content);
+      await Bun.write(path, content.pipeThrough(sizeLimit()));
     } catch (error) {
       await rm(path, { force: true });
       throw error;
@@ -144,11 +157,15 @@ export class Conversation {
     return file;
   }
 
-  readAttachment(file: string): Promise<Uint8Array> {
+  // Gives no content for a file over the attachment limit, for example from an import.
+  readAttachment(file: string): Promise<Uint8Array | undefined> {
     if (!/^attachments\/(?!\.\.?$)[^/\\]+$/.test(file)) {
       throw new Error(`Attachment path is outside the chat folder: ${file}`);
     }
-    return Bun.file(join(this.dir, file)).bytes();
+    const attachment = Bun.file(join(this.dir, file));
+    return attachment.size > maxAttachmentBytes
+      ? Promise.resolve(undefined)
+      : attachment.bytes();
   }
 
   async readSummary(): Promise<Summary | undefined> {
@@ -217,14 +234,17 @@ export class ConversationStore {
 }
 
 // A send holds the lock, so "sending" on disk is from a stopped process, a failed write, or the other instance during a deployment.
-function markInterruptedSends(entries: Entry[], conversation: string) {
+function markInterruptedSends(
+  entries: Entry[],
+  logFields: Conversation["logFields"],
+) {
   const interrupted = entries.filter(
     (e): e is MessageEntry => e.kind === "message" && e.delivery === "sending",
   );
   for (const entry of interrupted) {
     entry.delivery = "uncertain";
     log.warn("delivery.uncertain_after_restart", {
-      conversation,
+      ...logFields,
       at: entry.at,
     });
   }
@@ -260,6 +280,20 @@ function parseSummary(content: string): Summary | undefined {
   return at && !Number.isNaN(at.getTime())
     ? { at: at.toISOString(), text: match[2] ?? "" }
     : undefined;
+}
+
+function sizeLimit() {
+  let size = 0;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > maxAttachmentBytes)
+        throw new Error(
+          `The file is larger than ${maxAttachmentBytes / 1024 / 1024} MB`,
+        );
+      controller.enqueue(chunk);
+    },
+  });
 }
 
 function safeFileName(name: string): string {
