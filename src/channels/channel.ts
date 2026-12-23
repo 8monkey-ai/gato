@@ -52,7 +52,11 @@ export function sendErrorFor(
   return new SendError(message, uncertain ? "uncertain" : "refused");
 }
 
+// fetch in Bun also reads file: URLs, and these could name the files of other chats.
 export async function downloadFile(url: string) {
+  const protocol = URL.parse(url)?.protocol;
+  if (protocol !== "https:" && protocol !== "http:")
+    throw new Error("The address is not an HTTP or HTTPS URL");
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok)
     throw new Error(`Download failed with HTTP ${response.status}`);
